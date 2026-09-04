@@ -258,6 +258,8 @@ doc_events = {
 	"Extrusion Log": {
 		"validate": "apil_custom.extrusion_log.before_save",
 		"before_submit": "apil_custom.extrusion_log.before_submit",
+		"on_submit": "apil_custom.extrusion_log.on_submit",
+		"before_cancel": "apil_custom.extrusion_log.before_cancel",
 	},
 	"Shift Production Log": {
 		"validate": "apil_custom.shift_production_log.before_save",

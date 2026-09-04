@@ -27,6 +27,10 @@ def get_columns():
 
 
 def get_data(filters):
+	# One row per finished-goods row now (fg), not one row per Extrusion Log
+	# (el) - a single document can cover several FG rows in one shift, so
+	# this report naturally becomes finer-grained; every filter still
+	# applies at the document level via el.*.
 	conditions = ["el.docstatus = 1"]
 	values = {}
 
@@ -35,7 +39,7 @@ def get_data(filters):
 		values["company"] = filters["company"]
 
 	if filters.get("item"):
-		conditions.append("el.sec_no = %(item)s")
+		conditions.append("fg.sec_no = %(item)s")
 		values["item"] = filters["item"]
 
 	if filters.get("from_date"):
@@ -49,13 +53,15 @@ def get_data(filters):
 	rows = frappe.db.sql(
 		"""
 		select
-			el.name, el.date, el.shift, el.die_no, el.sec_no, el.ok_pcs,
-			el.per_pc_weight, el.total_input, el.output, el.rec_percent,
-			el.included_in_shift_log, el.stock_entry, se.docstatus as se_docstatus
+			el.name, el.date, el.shift,
+			fg.die_no, fg.sec_no, fg.ok_pcs, fg.per_pc_weight, fg.total_input,
+			fg.output, fg.rec_percent, fg.included_in_shift_log, fg.stock_entry,
+			se.docstatus as se_docstatus
 		from `tabExtrusion Log` el
-		left join `tabStock Entry` se on se.name = el.stock_entry
+		inner join `tabExtrusion Log FG Item` fg on fg.parent = el.name
+		left join `tabStock Entry` se on se.name = fg.stock_entry
 		where {conditions}
-		order by el.date desc, el.name desc
+		order by el.date desc, el.name desc, fg.idx asc
 		""".format(conditions=" and ".join(conditions)),
 		values,
 		as_dict=True,

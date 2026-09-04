@@ -10,39 +10,21 @@
   "date",
   "shift",
   "column_break_1",
-  "die_no",
-  "sec_no",
-  "cavity",
-  "batch_no_ref",
-  "section_break_time",
-  "die_in",
-  "die_out",
-  "column_break_2",
-  "die_running_time",
-  "is_trial_run",
+  "company",
+  "section_break_fg",
+  "fg_items",
   "section_break_billets",
   "billet_charges",
-  "total_input",
-  "section_break_output",
-  "cut_length",
-  "ok_pcs",
-  "per_pc_weight",
-  "column_break_3",
-  "output",
-  "rec_percent",
-  "output_per_hr",
-  "remarks",
   "section_break_stock",
-  "company",
   "source_warehouse",
   "column_break_4",
   "target_warehouse",
-  "bom",
-  "stock_entry",
-  "included_in_shift_log",
-  "amended_from",
-  "rm_item",
-  "available_stock",
+  "section_break_scrap",
+  "scrap_item",
+  "scrap_warehouse",
+  "column_break_scrap",
+  "scrap_qty",
+  "section_break_gas",
   "gas_item",
   "gas_consumed",
   "amended_from"
@@ -68,58 +50,24 @@
    "fieldtype": "Column Break"
   },
   {
-   "fieldname": "die_no",
-   "fieldtype": "Data",
-   "label": "Die No"
-  },
-  {
-   "fieldname": "sec_no",
+   "default": "Alu Products Industries Ltd",
+   "fieldname": "company",
    "fieldtype": "Link",
-   "in_list_view": 1,
-   "label": "Sec No (Item)",
-   "options": "Item",
-   "reqd": 1
+   "label": "Company",
+   "options": "Company"
   },
   {
-   "fieldname": "cavity",
-   "fieldtype": "Int",
-   "label": "Cavity"
-  },
-  {
-   "fieldname": "batch_no_ref",
-   "fieldtype": "Data",
-   "label": "Batch No"
-  },
-  {
-   "fieldname": "section_break_time",
+   "fieldname": "section_break_fg",
    "fieldtype": "Section Break",
-   "label": "Die Timing"
+   "label": "Finished Goods"
   },
   {
-   "fieldname": "die_in",
-   "fieldtype": "Time",
-   "label": "Die In"
-  },
-  {
-   "fieldname": "die_out",
-   "fieldtype": "Time",
-   "label": "Die Out"
-  },
-  {
-   "fieldname": "column_break_2",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "die_running_time",
-   "fieldtype": "Duration",
-   "label": "Die Running Time",
-   "read_only": 1
-  },
-  {
-   "default": "0",
-   "fieldname": "is_trial_run",
-   "fieldtype": "Check",
-   "label": "Trial Run"
+   "description": "One row per Die run/finished item produced this shift. Each row keeps its own Die timing, Billet Charges (matched by row number in the table below), recovery %, BOM and Stock Entry.",
+   "fieldname": "fg_items",
+   "fieldtype": "Table",
+   "label": "Finished Goods Rows",
+   "options": "Extrusion Log FG Item",
+   "reqd": 1
   },
   {
    "fieldname": "section_break_billets",
@@ -127,81 +75,16 @@
    "label": "Billet Charges"
   },
   {
+   "description": "Every billet charged this shift, across all finished-goods rows above. Set 'FG Row #' on each row to say which finished-goods row it fed - that row's Total Input/Rec % is computed from the billets pointing at it.",
    "fieldname": "billet_charges",
    "fieldtype": "Table",
    "label": "Billet Charges",
    "options": "Extrusion Log Billet Charge"
   },
   {
-   "fieldname": "total_input",
-   "fieldtype": "Float",
-   "label": "Total Input (Kg)",
-   "read_only": 1
-  },
-  {
-   "fieldname": "section_break_output",
-   "fieldtype": "Section Break",
-   "label": "Output"
-  },
-  {
-   "default": "6.4M Length",
-   "description": "The actual length this Die run was cut to. Standard is 6.4M Length; for a special-order length, pick the item's matching alternate UOM here instead (set up under the Item's UOM table) - this becomes the UOM on the finished-item row of the Stock Entry, so special-length output is never mislabeled as standard 6.4m.",
-   "fieldname": "cut_length",
-   "fieldtype": "Link",
-   "label": "C/L",
-   "options": "UOM",
-   "reqd": 1
-  },
-  {
-   "fieldname": "ok_pcs",
-   "fieldtype": "Int",
-   "label": "OK Pcs",
-   "reqd": 1
-  },
-  {
-   "fieldname": "per_pc_weight",
-   "fieldtype": "Float",
-   "label": "Per Pc Weight (Kg)",
-   "reqd": 1
-  },
-  {
-   "fieldname": "column_break_3",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "output",
-   "fieldtype": "Float",
-   "label": "Output (Kg)",
-   "reqd": 1
-  },
-  {
-   "fieldname": "rec_percent",
-   "fieldtype": "Percent",
-   "label": "Rec %",
-   "read_only": 1
-  },
-  {
-   "fieldname": "output_per_hr",
-   "fieldtype": "Float",
-   "label": "Output/Hr (Kg)",
-   "read_only": 1
-  },
-  {
-   "fieldname": "remarks",
-   "fieldtype": "Small Text",
-   "label": "Remarks"
-  },
-  {
    "fieldname": "section_break_stock",
    "fieldtype": "Section Break",
    "label": "Stock Linkage"
-  },
-  {
-   "default": "Alu Products Industries Ltd",
-   "fieldname": "company",
-   "fieldtype": "Link",
-   "label": "Company",
-   "options": "Company"
   },
   {
    "default": "Furnace - Ap",
@@ -222,48 +105,38 @@
    "options": "Warehouse"
   },
   {
-   "fieldname": "bom",
+   "fieldname": "section_break_scrap",
+   "fieldtype": "Section Break",
+   "label": "Scrap (Shift Total)"
+  },
+  {
+   "default": "Al-Scrap",
+   "description": "One scrap figure for the whole document, split across each finished-goods row's Stock Entry in proportion to that row's share of Total Input.",
+   "fieldname": "scrap_item",
    "fieldtype": "Link",
-   "label": "BOM",
-   "options": "BOM",
-   "read_only": 1
+   "label": "Scrap Item",
+   "options": "Item"
   },
   {
-   "fieldname": "stock_entry",
+   "default": "Furnace - Ap",
+   "fieldname": "scrap_warehouse",
    "fieldtype": "Link",
-   "label": "Stock Entry",
-   "options": "Stock Entry",
-   "read_only": 1
+   "label": "Scrap Warehouse",
+   "options": "Warehouse"
   },
   {
-   "description": "Set once a Shift Production Log has pulled this log in as one of its rows - prevents the same Die run being counted in two different shift consolidations.",
-   "fieldname": "included_in_shift_log",
-   "fieldtype": "Link",
-   "label": "Included In Shift Production Log",
-   "no_copy": 1,
-   "options": "Shift Production Log",
-   "read_only": 1
+   "fieldname": "column_break_scrap",
+   "fieldtype": "Column Break"
   },
   {
-   "fieldname": "amended_from",
-   "fieldtype": "Link",
-   "label": "Amended From",
-   "no_copy": 1,
-   "options": "Extrusion Log",
-   "print_hide": 1,
-   "read_only": 1
-  },
-  {
-   "fieldname": "rm_item",
-   "fieldtype": "Data",
-   "label": "RM Item (Billet)",
-   "read_only": 1
-  },
-  {
-   "fieldname": "available_stock",
+   "fieldname": "scrap_qty",
    "fieldtype": "Float",
-   "label": "Available Billet Stock (Kg)",
-   "read_only": 1
+   "label": "Scrap Qty (Kg)"
+  },
+  {
+   "fieldname": "section_break_gas",
+   "fieldtype": "Section Break",
+   "label": "Gas"
   },
   {
    "default": "Industrial Gas",
@@ -273,7 +146,7 @@
    "options": "Item"
   },
   {
-   "description": "LPG/industrial gas consumed by the billet heater for this die run.",
+   "description": "LPG/industrial gas consumed by the billet heater across the whole document, split across each finished-goods row's Stock Entry in proportion to that row's share of Total Input.",
    "fieldname": "gas_consumed",
    "fieldtype": "Float",
    "label": "Gas Consumed (Kg)"
@@ -319,6 +192,5 @@
  "rows_threshold_for_grid_search": 20,
  "sort_field": "modified",
  "sort_order": "DESC",
- "states": [],
- "title_field": "sec_no"
+ "states": []
 }

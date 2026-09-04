@@ -6,11 +6,28 @@
  "editable_grid": 1,
  "engine": "InnoDB",
  "field_order": [
+  "fg_row_idx",
+  "fg_row_sec_no",
   "billet_length",
   "billet_pcs",
   "billet_weight"
  ],
  "fields": [
+  {
+   "description": "Which finished-goods row (by row number) this billet was charged for.",
+   "fieldname": "fg_row_idx",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "FG Row #",
+   "reqd": 1
+  },
+  {
+   "fieldname": "fg_row_sec_no",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "FG Item",
+   "read_only": 1
+  },
   {
    "fieldname": "billet_length",
    "fieldtype": "Float",

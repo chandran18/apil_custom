@@ -1,0 +1,221 @@
+{
+ "actions": [],
+ "creation": "2026-09-04 00:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "die_no",
+  "sec_no",
+  "cavity",
+  "batch_no_ref",
+  "section_break_time",
+  "die_in",
+  "die_out",
+  "column_break_time",
+  "die_running_time",
+  "is_trial_run",
+  "section_break_output",
+  "cut_length",
+  "ok_pcs",
+  "per_pc_weight",
+  "column_break_output",
+  "output",
+  "rec_percent",
+  "output_per_hr",
+  "remarks",
+  "section_break_stock",
+  "bom",
+  "rm_item",
+  "column_break_stock",
+  "total_input",
+  "available_stock",
+  "stock_entry",
+  "view_stock_entry",
+  "included_in_shift_log"
+ ],
+ "fields": [
+  {
+   "fieldname": "die_no",
+   "fieldtype": "Data",
+   "label": "Die No"
+  },
+  {
+   "fieldname": "sec_no",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Sec No (Item)",
+   "options": "Item",
+   "reqd": 1
+  },
+  {
+   "fieldname": "cavity",
+   "fieldtype": "Int",
+   "label": "Cavity"
+  },
+  {
+   "fieldname": "batch_no_ref",
+   "fieldtype": "Data",
+   "label": "Batch No"
+  },
+  {
+   "fieldname": "section_break_time",
+   "fieldtype": "Section Break",
+   "label": "Die Timing"
+  },
+  {
+   "fieldname": "die_in",
+   "fieldtype": "Time",
+   "label": "Die In"
+  },
+  {
+   "fieldname": "die_out",
+   "fieldtype": "Time",
+   "label": "Die Out"
+  },
+  {
+   "fieldname": "column_break_time",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "die_running_time",
+   "fieldtype": "Duration",
+   "label": "Die Running Time",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "is_trial_run",
+   "fieldtype": "Check",
+   "label": "Trial Run"
+  },
+  {
+   "fieldname": "section_break_output",
+   "fieldtype": "Section Break",
+   "label": "Output"
+  },
+  {
+   "default": "6.4M Length",
+   "description": "The actual length this Die run was cut to. Standard is 6.4M Length; for a special-order length, pick the item's matching alternate UOM here instead (set up under the Item's UOM table) - this becomes the UOM on this row's finished-item Stock Entry line, so special-length output is never mislabeled as standard 6.4m.",
+   "fieldname": "cut_length",
+   "fieldtype": "Link",
+   "label": "C/L",
+   "options": "UOM",
+   "reqd": 1
+  },
+  {
+   "fieldname": "ok_pcs",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "OK Pcs",
+   "reqd": 1
+  },
+  {
+   "fieldname": "per_pc_weight",
+   "fieldtype": "Float",
+   "label": "Per Pc Weight (Kg)",
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_break_output",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "output",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Output (Kg)",
+   "reqd": 1
+  },
+  {
+   "fieldname": "rec_percent",
+   "fieldtype": "Percent",
+   "in_list_view": 1,
+   "label": "Rec %",
+   "read_only": 1
+  },
+  {
+   "fieldname": "output_per_hr",
+   "fieldtype": "Float",
+   "label": "Output/Hr (Kg)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "remarks",
+   "fieldtype": "Small Text",
+   "label": "Remarks"
+  },
+  {
+   "fieldname": "section_break_stock",
+   "fieldtype": "Section Break",
+   "label": "Stock Linkage"
+  },
+  {
+   "fieldname": "bom",
+   "fieldtype": "Link",
+   "label": "BOM",
+   "options": "BOM",
+   "read_only": 1
+  },
+  {
+   "fieldname": "rm_item",
+   "fieldtype": "Data",
+   "label": "RM Item (Billet)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_stock",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "total_input",
+   "fieldtype": "Float",
+   "label": "Total Input (Kg)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "available_stock",
+   "fieldtype": "Float",
+   "label": "Available Billet Stock (Kg)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "stock_entry",
+   "fieldtype": "Link",
+   "label": "Stock Entry",
+   "no_copy": 1,
+   "options": "Stock Entry",
+   "read_only": 1
+  },
+  {
+   "depends_on": "eval:doc.stock_entry",
+   "fieldname": "view_stock_entry",
+   "fieldtype": "Button",
+   "label": "View Stock Entry"
+  },
+  {
+   "description": "Legacy field - set only by the one-time migration that split old single-FG Extrusion Logs into this table. Never set by current logic (Shift Production Log is no longer part of the live workflow).",
+   "fieldname": "included_in_shift_log",
+   "fieldtype": "Link",
+   "label": "Included In Shift Production Log (Legacy)",
+   "no_copy": 1,
+   "options": "Shift Production Log",
+   "read_only": 1
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-09-04 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Weight Based Sales Pricing",
+ "name": "Extrusion Log FG Item",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

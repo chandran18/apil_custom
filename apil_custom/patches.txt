@@ -11,3 +11,5 @@ apil_custom.patches.v1_3.extend_mobile_approver_report_deps
 apil_custom.patches.v1_4.extend_mobile_approver_report_deps_2
 apil_custom.patches.v1_5.extend_mobile_approver_report_deps_3
 apil_custom.patches.v1_6.grant_write_for_submit
+apil_custom.patches.v1_7.migrate_extrusion_log_to_fg_items
+apil_custom.patches.v1_8.extend_mobile_approver_extrusion_log_perms

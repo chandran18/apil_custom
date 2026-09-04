@@ -1,86 +1,278 @@
 import frappe
-from frappe.utils import flt, time_diff_in_seconds
+from frappe.utils import cint, flt, time_diff_in_seconds
+
+
+def _notify_pending_approval(doc, created_count):
+	"""Push a mobile notification if the optional apil_mobile app is
+	installed; a no-op otherwise. apil_custom must work standalone (mobile
+	approval is a separate, optional layer some sites don't install), so
+	this can never be a hard import - the notification is a nice-to-have,
+	never something that should block a shift's Stock Entries from being
+	created.
+	"""
+	if "apil_mobile" not in frappe.get_installed_apps():
+		return
+
+	from apil_mobile.mobile_notifications import send_push_to_role
+
+	send_push_to_role(
+		"APIL Mobile Approver",
+		title="Stock Entries pending approval",
+		body="{0} Stock Entry(s) for {1} (Shift {2}, {3}) need review.".format(
+			created_count, doc.name, doc.shift, doc.date
+		),
+		data={"doctype": "Extrusion Log", "name": doc.name},
+	)
 
 
 def before_save(doc, method=None):
-	"""Live calculations: Total Input, Die Running Time, Rec%, Output/Hr,
-	and the linked BOM lookup.
-
-	Moved here from a database-stored Server Script: identical logic, but
-	as a real app file it isn't subject to the RestrictedPython sandbox
-	(which turned out to cause a hard-to-diagnose Stock Entry valuation
-	bug specifically for the After Submit stock-creation step - see
-	apil_custom/shift_production_log.py, which now owns that step instead).
+	"""Per finished-goods row: Total Input (from this doc's Billet Charges
+	rows whose FG Row # points at this row), Die Running Time, Rec%,
+	Output/Hr, and the linked BOM lookup - one full "Extrusion Log" worth of
+	calculation per row, since a document can now cover several Die
+	runs/finished items in one shift instead of just one.
 	"""
-	total_input = sum([(d.billet_weight or 0) for d in doc.billet_charges])
-	doc.total_input = total_input
-
-	if doc.die_in and doc.die_out:
-		diff = time_diff_in_seconds(doc.die_out, doc.die_in)
-		if diff < 0:
-			diff += 24 * 3600
-		doc.die_running_time = diff
-
-	if doc.output and total_input:
-		if doc.output > total_input:
+	billets_by_row = {}
+	for b in doc.billet_charges:
+		if not b.fg_row_idx:
 			frappe.throw(
-				"Output ({0} kg) cannot exceed Total Input ({1} kg). Please check the entered figures.".format(
-					doc.output, total_input
+				"Billet Charge row {0} has no FG Row # set - say which finished-goods row this billet was charged for.".format(
+					b.idx
 				)
 			)
-		doc.rec_percent = round((doc.output / total_input) * 100, 2)
-	else:
-		doc.rec_percent = 0
+		if cint(b.fg_row_idx) < 1 or cint(b.fg_row_idx) > len(doc.fg_items):
+			frappe.throw(
+				"Billet Charge row {0}: FG Row # {1} doesn't match any finished-goods row (there are {2}).".format(
+					b.idx, b.fg_row_idx, len(doc.fg_items)
+				)
+			)
+		billets_by_row.setdefault(cint(b.fg_row_idx), []).append(b)
 
-	if doc.output and doc.die_running_time:
-		hours = doc.die_running_time / 3600.0
-		doc.output_per_hr = round(doc.output / hours, 2) if hours > 0 else 0
-	else:
-		doc.output_per_hr = 0
+	for row in doc.fg_items:
+		row_billets = billets_by_row.get(row.idx, [])
+		total_input = sum(flt(b.billet_weight) for b in row_billets)
+		row.total_input = total_input
 
-	if doc.sec_no:
-		doc.bom = frappe.db.get_value(
-			"BOM", {"item": doc.sec_no, "is_active": 1, "is_default": 1, "docstatus": 1}, "name"
-		)
+		if row.die_in and row.die_out:
+			diff = time_diff_in_seconds(row.die_out, row.die_in)
+			if diff < 0:
+				diff += 24 * 3600
+			row.die_running_time = diff
+
+		if row.output and total_input:
+			if row.output > total_input:
+				frappe.throw(
+					"FG row {0} ({1}): Output ({2} kg) cannot exceed Total Input ({3} kg). Please check the entered figures.".format(
+						row.idx, row.sec_no, row.output, total_input
+					)
+				)
+			row.rec_percent = round((row.output / total_input) * 100, 2)
+		else:
+			row.rec_percent = 0
+
+		if row.output and row.die_running_time:
+			hours = row.die_running_time / 3600.0
+			row.output_per_hr = round(row.output / hours, 2) if hours > 0 else 0
+		else:
+			row.output_per_hr = 0
+
+		if row.sec_no:
+			row.bom = frappe.db.get_value(
+				"BOM", {"item": row.sec_no, "is_active": 1, "is_default": 1, "docstatus": 1}, "name"
+			)
+
+	# keep the display-only "which item is this billet for" copy in sync,
+	# same convenience the sec_no fetch used to give when it lived on the
+	# document itself
+	sec_no_by_row = {row.idx: row.sec_no for row in doc.fg_items}
+	for b in doc.billet_charges:
+		b.fg_row_sec_no = sec_no_by_row.get(cint(b.fg_row_idx))
 
 
 def before_submit(doc, method=None):
-	"""Block submit (not save) if the warehouse doesn't have enough of the
-	BOM's raw material to cover this log's Total Input.
+	"""Block submit if there are no finished-goods rows, any row is missing
+	a resolved BOM, or the warehouse doesn't have enough of the aggregate
+	raw material needed to cover every row's Total Input.
 
-	This is a real-time sanity check for the operator submitting a single
-	Die run; it's not the final word - the Shift Production Log that later
-	consolidates several logs re-checks the aggregate total when it's
-	submitted, since several logs drafted in the same shift can each
-	individually pass this check against stock none of them have deducted
-	yet (Stock Entries stay Draft until a supervisor submits them).
+	One aggregate check across all rows in this single document is enough -
+	unlike the old Extrusion Log + Shift Production Log split (where several
+	logs drafted in the same shift each individually passed a per-log check
+	against stock none of them had deducted yet), the whole batch is now one
+	document, so there's nothing left needing a second consolidation-time
+	check.
 	"""
-	if not doc.bom:
-		frappe.throw("No active BOM found for {0}. Cannot validate or create stock movement.".format(doc.sec_no))
+	if not doc.fg_items:
+		frappe.throw("Add at least one finished-goods row before submitting.")
 
-	bom_doc = frappe.get_doc("BOM", doc.bom)
+	rm_needed = {}
+	bom_cache = {}
+
+	for row in doc.fg_items:
+		if not row.bom:
+			frappe.throw("FG row {0}: no active BOM found for {1}. Cannot validate or create stock movement.".format(
+				row.idx, row.sec_no
+			))
+
+		if row.bom not in bom_cache:
+			bom_cache[row.bom] = frappe.get_doc("BOM", row.bom).items[0].item_code
+		rm_item = bom_cache[row.bom]
+
+		key = (rm_item, doc.source_warehouse)
+		rm_needed[key] = rm_needed.get(key, 0) + flt(row.total_input)
+
+	for (rm_item, warehouse), needed in rm_needed.items():
+		available_qty = frappe.db.get_value("Bin", {"item_code": rm_item, "warehouse": warehouse}, "actual_qty") or 0
+		if flt(needed) > flt(available_qty):
+			frappe.throw(
+				"Insufficient {0} stock in {1}: available {2} kg, this document needs {3} kg across its finished-goods rows. "
+				"Please arrange more stock (Material Receipt / additional casting) before submitting.".format(
+					rm_item, warehouse, available_qty, needed
+				),
+				title="Stock Not Sufficient",
+			)
+
+
+def on_submit(doc, method=None):
+	"""Create one Stock Entry per finished-goods row (Manufacture type,
+	auto-costed from that row's BOM) - deliberately one per row, not grouped
+	by (item, cut length), so every row has a direct 1:1 Stock Entry to
+	review. This document's single Scrap Qty and Gas Consumed figures are
+	each split across the created Stock Entries in proportion to that row's
+	share of Total Input (not an equal split - see _build_fg_row_stock_entry
+	for why proportional-by-input is the correct split).
+
+	All created Stock Entries are left as Drafts - a supervisor reviews and
+	submits each by hand.
+	"""
+	total_input_all = sum(flt(row.total_input) for row in doc.fg_items)
+	created = []
+
+	for row in doc.fg_items:
+		share = (flt(row.total_input) / total_input_all) if total_input_all else 0
+		scrap_share = flt(doc.scrap_qty) * share
+		gas_share = flt(doc.gas_consumed) * share
+
+		se = _build_fg_row_stock_entry(doc, row, scrap_share, gas_share)
+		se.insert(ignore_permissions=True)
+		created.append((row, se))
+
+		frappe.db.set_value("Extrusion Log FG Item", row.name, "stock_entry", se.name)
+
+	_notify_pending_approval(doc, len(created))
+
+	frappe.msgprint(
+		"Created {0} draft Stock Entry(s) - one per finished-goods row, each including its share "
+		"of this document's scrap and gas. Please review and submit each one manually.".format(len(created)),
+		title="Stock Entries Created",
+		indicator="blue",
+	)
+
+
+def before_cancel(doc, method=None):
+	"""Cancel every still-submitted Stock Entry this document created, and
+	clear each row's own stock_entry link - reuses the same cascade-cancel
+	pattern Shift Production Log used, so cancelling this document fully
+	undoes its stock movement instead of blocking on link-integrity.
+
+	Clear the link FIRST, then cancel: a Stock Entry can't be cancelled
+	while this row's stock_entry field still points at it (Stock Entry's
+	own cancel() runs the same back-link check on itself, against the DB -
+	so the DB copy has to be cleared immediately, via frappe.db.set_value,
+	not just queued as part of this document's own save). The in-memory
+	row is cleared too, in the same statement - before_cancel runs before
+	this document's own update_children() call, which would otherwise
+	overwrite that direct DB write straight back to the stale value still
+	sitting in doc.fg_items.
+	"""
+	for row in doc.fg_items:
+		if not row.stock_entry:
+			continue
+		se_name = row.stock_entry
+		row.stock_entry = None
+		frappe.db.set_value("Extrusion Log FG Item", row.name, "stock_entry", None)
+		se = frappe.get_doc("Stock Entry", se_name)
+		if se.docstatus == 1:
+			se.cancel()
+
+
+def _build_fg_row_stock_entry(doc, row, scrap_share, gas_share):
+	bom_doc = frappe.get_doc("BOM", row.bom)
 	rm_item = bom_doc.items[0].item_code
 
-	available_qty = frappe.db.get_value("Bin", {"item_code": rm_item, "warehouse": doc.source_warehouse}, "actual_qty") or 0
+	se = frappe.new_doc("Stock Entry")
+	se.stock_entry_type = "Manufacture"
+	se.company = doc.company
+	se.posting_date = doc.date
+	se.set_posting_time = 1
+	se.custom_extrusion_shift = doc.shift
+	se.custom_extrusion_consolidated = 1
+	se.remarks = "Auto-created from Extrusion Log {0} (Shift {1}, {2}), FG row {3}: item {4} ({5})".format(
+		doc.name, doc.shift, doc.date, row.idx, row.sec_no, row.cut_length
+	)
 
-	if flt(doc.total_input) > flt(available_qty):
-		frappe.throw(
-			"Insufficient {0} stock in {1}: available {2} kg, this log needs {3} kg. "
-			"Please arrange more stock (Material Receipt / additional casting) before submitting this log.".format(
-				rm_item, doc.source_warehouse, available_qty, doc.total_input
-			),
-			title="Stock Not Sufficient",
-		)
+	se.append("items", {
+		"item_code": rm_item,
+		"qty": row.total_input,
+		"uom": "Kg",
+		"s_warehouse": doc.source_warehouse,
+	})
+
+	if gas_share and gas_share > 0:
+		# Gas is a consumable stocked alongside chemicals/profiles in
+		# target_warehouse (Stores), not in source_warehouse (Finished
+		# Goods, where billets live) - consumed FROM target_warehouse
+		# (s_warehouse), never received into it. Preserves the exact
+		# mechanic the old Shift Production Log code used.
+		se.append("items", {
+			"item_code": doc.gas_item,
+			"qty": gas_share,
+			"uom": "Kg",
+			"s_warehouse": doc.target_warehouse,
+		})
+
+	# No manual rate here - Manufacture type auto-costs the finished item
+	# from the raw material consumed (get_basic_rate_for_manufactured_item),
+	# the correct, real production cost, since this entry has exactly one
+	# finished item (Manufacture's one-finished-item-per-entry rule is
+	# satisfied by construction - each row gets its own Stock Entry).
+	#
+	# uom = the row's own cut_length, not a hardcoded standard length - a
+	# special-order length (e.g. 5.5M instead of 6.4M) must use the item's
+	# matching alternate UOM (set up on the Item's UOM table with the
+	# correct conversion factor back to the stock UOM) so the piece count
+	# here is never mislabeled as standard-length output.
+	se.append("items", {
+		"item_code": row.sec_no,
+		"qty": row.ok_pcs,
+		"uom": row.cut_length,
+		"t_warehouse": doc.target_warehouse,
+		"is_finished_item": 1,
+		"custom_qty_in_pcs": row.ok_pcs,
+	})
+
+	if scrap_share and scrap_share > 0:
+		# No rate here - dross/scrap has no established value at the time
+		# of manufacture (it's only worth something when actually sold,
+		# at whatever the market pays then). Leave rate/amount at 0 rather
+		# than asserting a made-up figure; whoever sells the scrap fills
+		# in the real rate on that transaction.
+		se.append("items", {
+			"item_code": doc.scrap_item,
+			"qty": scrap_share,
+			"uom": "Kg",
+			"t_warehouse": doc.scrap_warehouse,
+			"is_scrap_item": 1,
+		})
+
+	return se
 
 
 @frappe.whitelist()
 def get_extrusion_rm_availability(item_code, warehouse):
 	"""Live stock check called from the Extrusion Log form (see
-	public/js/extrusion_log.js) as the die/warehouse are picked, so the
-	operator sees available billet stock before submitting.
-
-	Migrated from a database-stored Server Script (API type) of the same
-	name, kept here as a real whitelisted function instead.
+	public/js/extrusion_log.js) as an FG row's item/the document's warehouse
+	are picked, so the operator sees available billet stock before
+	submitting.
 	"""
 	result = {"rm_item": None, "available_qty": 0, "bom": None}
 
@@ -106,10 +298,10 @@ def get_extrusion_rm_availability(item_code, warehouse):
 
 @frappe.whitelist()
 def query_item_uoms(doctype, txt, searchfield, start, page_len, filters):
-	"""Link-query for the C/L (cut_length) field: only offer UOMs that are
-	actually set up as alternates on the selected item (its Stock UOM, plus
-	any special-order lengths added to the item's own UOM table) - see
-	public/js/extrusion_log.js:set_cut_length_query.
+	"""Link-query for an FG row's C/L (cut_length) field: only offer UOMs
+	that are actually set up as alternates on that row's item (its Stock
+	UOM, plus any special-order lengths added to the item's own UOM table) -
+	see public/js/extrusion_log.js.
 	"""
 	item_code = (filters or {}).get("item_code")
 	if not item_code:

@@ -1,50 +1,55 @@
-// Live form calculations for Extrusion Log: Total Input, Die Running Time,
-// Rec%, Output/Hr, stock availability indicator, and quick-nav buttons to
-// the resulting Stock Entry / Stock Balance report.
+// Live form calculations for Extrusion Log: per finished-goods (FG) row
+// Total Input, Die Running Time, Rec%, Output/Hr, BOM/stock-availability
+// lookup, plus a document-level aggregate stock indicator and quick-nav
+// buttons to each row's resulting Stock Entry / Stock Balance report.
 //
-// Migrated from a database-stored Client Script of the same name - identical
-// behaviour, just living in the app instead of the database.
+// One document can now cover several FG rows (several Die runs/items) in
+// one shift - everything that used to be a single set of document-level
+// fields is now computed per row in the "Extrusion Log FG Item" child
+// table. Billet Charges stays a flat, document-level table (Frappe doesn't
+// support a child table nested inside another child table); each billet
+// row says which FG row it fed via "FG Row #" (fg_row_idx).
 
 frappe.ui.form.on("Extrusion Log", {
 	refresh: function (frm) {
-		if (frm.doc.stock_entry) {
-			frm.add_custom_button("View Stock Entry", function () {
-				frappe.set_route("Form", "Stock Entry", frm.doc.stock_entry);
-			});
-		}
-		if (frm.doc.included_in_shift_log) {
-			frm.add_custom_button("View Shift Production Log", function () {
-				frappe.set_route("Form", "Shift Production Log", frm.doc.included_in_shift_log);
-			});
-		}
-		if (frm.doc.rm_item && frm.doc.source_warehouse) {
-			frm.add_custom_button("View Billet Stock Balance", function () {
-				frappe.route_options = { item_code: frm.doc.rm_item, warehouse: frm.doc.source_warehouse };
-				frappe.set_route("query-report", "Stock Balance");
-			});
-		}
 		show_stock_indicator(frm);
-		set_cut_length_query(frm);
-	},
-	sec_no: function (frm) {
-		fetch_availability(frm);
-		set_cut_length_query(frm);
+		set_cut_length_queries(frm);
 	},
 	source_warehouse: function (frm) {
-		fetch_availability(frm);
+		(frm.doc.fg_items || []).forEach(function (row) {
+			fetch_row_availability(frm, row.doctype, row.name);
+		});
 	},
-	die_in: function (frm) {
-		calc_running_time(frm);
+});
+
+frappe.ui.form.on("Extrusion Log FG Item", {
+	fg_items_add: function (frm) {
+		set_cut_length_queries(frm);
 	},
-	die_out: function (frm) {
-		calc_running_time(frm);
+	sec_no: function (frm, cdt, cdn) {
+		fetch_row_availability(frm, cdt, cdn);
 	},
-	output: function (frm) {
-		calc_rec(frm);
+	die_in: function (frm, cdt, cdn) {
+		calc_running_time(frm, cdt, cdn);
+	},
+	die_out: function (frm, cdt, cdn) {
+		calc_running_time(frm, cdt, cdn);
+	},
+	output: function (frm, cdt, cdn) {
+		calc_rec(frm, cdt, cdn);
+	},
+	view_stock_entry: function (frm, cdt, cdn) {
+		const row = locals[cdt][cdn];
+		if (row.stock_entry) {
+			frappe.set_route("Form", "Stock Entry", row.stock_entry);
+		}
 	},
 });
 
 frappe.ui.form.on("Extrusion Log Billet Charge", {
+	fg_row_idx: function (frm) {
+		calc_total_input(frm);
+	},
 	billet_weight: function (frm) {
 		calc_total_input(frm);
 	},
@@ -53,85 +58,111 @@ frappe.ui.form.on("Extrusion Log Billet Charge", {
 	},
 });
 
-function set_cut_length_query(frm) {
-	// Only offer UOMs actually set up as alternates on this item (its Stock
-	// UOM, e.g. standard "6.4M Length", plus any special-order lengths
-	// added to its UOM table) - stops an operator picking an unrelated
-	// length that has no conversion factor on this item at all.
-	frm.set_query("cut_length", function () {
+function set_cut_length_queries(frm) {
+	// Only offer UOMs actually set up as alternates on that row's item (its
+	// Stock UOM, e.g. standard "6.4M Length", plus any special-order
+	// lengths added to its UOM table) - stops an operator picking an
+	// unrelated length that has no conversion factor on this item at all.
+	const grid = frm.fields_dict.fg_items.grid;
+	grid.get_field("cut_length").get_query = function (doc, cdt, cdn) {
+		const row = locals[cdt][cdn];
 		return {
 			query: "apil_custom.extrusion_log.query_item_uoms",
-			filters: { item_code: frm.doc.sec_no },
+			filters: { item_code: row.sec_no },
 		};
-	});
+	};
 }
 
-function fetch_availability(frm) {
-	if (!frm.doc.sec_no) return;
+function fetch_row_availability(frm, cdt, cdn) {
+	const row = locals[cdt][cdn];
+	if (!row.sec_no) return;
 	frappe.call({
 		method: "apil_custom.extrusion_log.get_extrusion_rm_availability",
-		args: { item_code: frm.doc.sec_no, warehouse: frm.doc.source_warehouse },
+		args: { item_code: row.sec_no, warehouse: frm.doc.source_warehouse },
 		callback: function (r) {
 			if (r.message) {
-				frm.set_value("rm_item", r.message.rm_item);
-				frm.set_value("available_stock", r.message.available_qty);
-				frm.set_value("bom", r.message.bom);
+				frappe.model.set_value(cdt, cdn, "rm_item", r.message.rm_item);
+				frappe.model.set_value(cdt, cdn, "available_stock", r.message.available_qty);
+				frappe.model.set_value(cdt, cdn, "bom", r.message.bom);
 				show_stock_indicator(frm);
-				frm.refresh();
 			}
 		},
 	});
 }
 
 function calc_total_input(frm) {
-	let total = 0;
-	(frm.doc.billet_charges || []).forEach(function (row) {
-		total += flt(row.billet_weight);
+	// Recomputed for every FG row (not just one) on any Billet Charges
+	// change - an operator can move a billet from one FG row to another by
+	// editing FG Row #, which affects two rows' totals at once, and
+	// recomputing all of them together is simpler and safer than trying to
+	// track which row a billet used to belong to.
+	const totals = {};
+	(frm.doc.billet_charges || []).forEach(function (b) {
+		if (!b.fg_row_idx) return;
+		totals[b.fg_row_idx] = (totals[b.fg_row_idx] || 0) + flt(b.billet_weight);
 	});
-	frm.set_value("total_input", total);
-	calc_rec(frm);
+	(frm.doc.fg_items || []).forEach(function (row) {
+		frappe.model.set_value(row.doctype, row.name, "total_input", totals[row.idx] || 0);
+		calc_rec(frm, row.doctype, row.name);
+	});
 	show_stock_indicator(frm);
 }
 
-function calc_running_time(frm) {
-	if (frm.doc.die_in && frm.doc.die_out) {
-		let diff = moment.duration(frm.doc.die_out) - moment.duration(frm.doc.die_in);
+function calc_running_time(frm, cdt, cdn) {
+	const row = locals[cdt][cdn];
+	if (row.die_in && row.die_out) {
+		let diff = moment.duration(row.die_out) - moment.duration(row.die_in);
 		if (diff < 0) diff += 24 * 3600 * 1000;
-		frm.set_value("die_running_time", diff / 1000);
-		calc_output_per_hr(frm);
+		frappe.model.set_value(cdt, cdn, "die_running_time", diff / 1000);
+		calc_output_per_hr(frm, cdt, cdn);
 	}
 }
 
-function calc_rec(frm) {
-	if (frm.doc.output && frm.doc.total_input) {
-		frm.set_value("rec_percent", flt((frm.doc.output / frm.doc.total_input) * 100, 2));
+function calc_rec(frm, cdt, cdn) {
+	const row = locals[cdt][cdn];
+	if (row.output && row.total_input) {
+		frappe.model.set_value(cdt, cdn, "rec_percent", flt((row.output / row.total_input) * 100, 2));
 	}
-	calc_output_per_hr(frm);
+	calc_output_per_hr(frm, cdt, cdn);
 }
 
-function calc_output_per_hr(frm) {
-	if (frm.doc.output && frm.doc.die_running_time) {
-		let hours = frm.doc.die_running_time / 3600;
-		if (hours > 0) frm.set_value("output_per_hr", flt(frm.doc.output / hours, 2));
+function calc_output_per_hr(frm, cdt, cdn) {
+	const row = locals[cdt][cdn];
+	if (row.output && row.die_running_time) {
+		let hours = row.die_running_time / 3600;
+		if (hours > 0) frappe.model.set_value(cdt, cdn, "output_per_hr", flt(row.output / hours, 2));
 	}
 }
 
 function show_stock_indicator(frm) {
+	// Aggregate by resolved rm_item across all FG rows, since different
+	// rows can use different items/BOMs and therefore different raw
+	// materials even though they share one Billet Source Warehouse -
+	// previews exactly what the server's aggregate before_submit check
+	// will do.
 	frm.dashboard.clear_headline();
-	if (frm.doc.available_stock === undefined || frm.doc.available_stock === null) return;
-	let needed = flt(frm.doc.total_input);
-	let available = flt(frm.doc.available_stock);
-	if (!needed) return;
-	if (needed > available) {
-		frm.dashboard.set_headline_alert(
-			"Insufficient " + (frm.doc.rm_item || "billet") + " stock in " + frm.doc.source_warehouse +
-				": available " + available + " kg, this log needs " + needed + " kg. Please refill stock before submitting.",
-			"red"
-		);
-	} else {
-		frm.dashboard.set_headline_alert(
-			"Stock OK: " + available + " kg " + (frm.doc.rm_item || "billet") + " available (needs " + needed + " kg).",
-			"green"
-		);
-	}
+	const needed_by_item = {};
+	const available_by_item = {};
+	(frm.doc.fg_items || []).forEach(function (row) {
+		if (!row.rm_item) return;
+		needed_by_item[row.rm_item] = (needed_by_item[row.rm_item] || 0) + flt(row.total_input);
+		available_by_item[row.rm_item] = flt(row.available_stock);
+	});
+
+	const items = Object.keys(needed_by_item);
+	if (!items.length) return;
+
+	const lines = items.map(function (item) {
+		const needed = needed_by_item[item];
+		const available = available_by_item[item] || 0;
+		const short = needed > available;
+		return (short ? "Insufficient " : "OK: ") + item + " - available " + available + " kg, needs " + needed + " kg" +
+			(frm.doc.source_warehouse ? " in " + frm.doc.source_warehouse : "");
+	});
+
+	const any_short = items.some(function (item) {
+		return needed_by_item[item] > (available_by_item[item] || 0);
+	});
+
+	frm.dashboard.set_headline_alert(lines.join("<br>"), any_short ? "red" : "green");
 }
