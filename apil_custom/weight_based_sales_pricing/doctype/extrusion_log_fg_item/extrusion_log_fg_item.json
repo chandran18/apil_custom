@@ -21,6 +21,7 @@
   "per_pc_weight",
   "column_break_output",
   "output",
+  "scrap_qty",
   "rec_percent",
   "output_per_hr",
   "remarks",
@@ -32,6 +33,7 @@
   "available_stock",
   "stock_entry",
   "view_stock_entry",
+  "view_stock_ledger",
   "included_in_shift_log"
  ],
  "fields": [
@@ -128,6 +130,13 @@
    "reqd": 1
   },
   {
+   "description": "Defaults to Total Input minus Output for this Die run, recalculated on every save if left as-is - edit it directly to override with an actual measured scrap weight.",
+   "fieldname": "scrap_qty",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Scrap (Kg)"
+  },
+  {
    "fieldname": "rec_percent",
    "fieldtype": "Percent",
    "in_list_view": 1,
@@ -192,6 +201,13 @@
    "fieldname": "view_stock_entry",
    "fieldtype": "Button",
    "label": "View Stock Entry"
+  },
+  {
+   "depends_on": "eval:doc.stock_entry",
+   "description": "Opens the Stock Ledger report filtered to exactly the entries this row's Stock Entry posted - the actual qty/valuation impact, not just the transaction form.",
+   "fieldname": "view_stock_ledger",
+   "fieldtype": "Button",
+   "label": "View Stock Ledger"
   },
   {
    "description": "Legacy field - set only by the one-time migration that split old single-FG Extrusion Logs into this table. Never set by current logic (Shift Production Log is no longer part of the live workflow).",

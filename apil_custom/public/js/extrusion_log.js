@@ -1,7 +1,8 @@
 // Live form calculations for Extrusion Log: per finished-goods (FG) row
 // Total Input, Die Running Time, Rec%, Output/Hr, BOM/stock-availability
 // lookup, plus a document-level aggregate stock indicator and quick-nav
-// buttons to each row's resulting Stock Entry / Stock Balance report.
+// buttons to each row's resulting Stock Entry (the transaction form) and
+// Stock Ledger (the actual qty/valuation entries that transaction posted).
 //
 // One document can now cover several FG rows (several Die runs/items) in
 // one shift - everything that used to be a single set of document-level
@@ -42,6 +43,12 @@ frappe.ui.form.on("Extrusion Log FG Item", {
 		const row = locals[cdt][cdn];
 		if (row.stock_entry) {
 			frappe.set_route("Form", "Stock Entry", row.stock_entry);
+		}
+	},
+	view_stock_ledger: function (frm, cdt, cdn) {
+		const row = locals[cdt][cdn];
+		if (row.stock_entry) {
+			frappe.set_route("query-report", "Stock Ledger", { voucher_no: row.stock_entry });
 		}
 	},
 });

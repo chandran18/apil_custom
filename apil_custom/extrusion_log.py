@@ -70,6 +70,12 @@ def before_save(doc, method=None):
 		else:
 			row.rec_percent = 0
 
+		if not row.scrap_qty:
+			# only fill in the default while it's untouched - once someone
+			# has entered an actual measured scrap weight, leave it alone
+			# on later saves instead of silently overwriting it back
+			row.scrap_qty = round(total_input - flt(row.output), 4)
+
 		if row.output and row.die_running_time:
 			hours = row.die_running_time / 3600.0
 			row.output_per_hr = round(row.output / hours, 2) if hours > 0 else 0
@@ -136,10 +142,13 @@ def on_submit(doc, method=None):
 	"""Create one Stock Entry per finished-goods row (Manufacture type,
 	auto-costed from that row's BOM) - deliberately one per row, not grouped
 	by (item, cut length), so every row has a direct 1:1 Stock Entry to
-	review. This document's single Scrap Qty and Gas Consumed figures are
-	each split across the created Stock Entries in proportion to that row's
-	share of Total Input (not an equal split - see _build_fg_row_stock_entry
-	for why proportional-by-input is the correct split).
+	review. Scrap comes straight from that row's own Scrap (Kg) - the real
+	Total Input minus Output for that specific Die run (or a supervisor's
+	manually-entered override), not a proportional guess anymore. Gas
+	Consumed is still a document-level total, split across rows in
+	proportion to each one's share of Total Input (see
+	_build_fg_row_stock_entry for why proportional-by-input is the right
+	split there).
 
 	All created Stock Entries are left as Drafts - a supervisor reviews and
 	submits each by hand.
@@ -149,7 +158,7 @@ def on_submit(doc, method=None):
 
 	for row in doc.fg_items:
 		share = (flt(row.total_input) / total_input_all) if total_input_all else 0
-		scrap_share = flt(doc.scrap_qty) * share
+		scrap_share = flt(row.scrap_qty)
 		gas_share = flt(doc.gas_consumed) * share
 
 		se = _build_fg_row_stock_entry(doc, row, scrap_share, gas_share)
@@ -206,6 +215,17 @@ def _build_fg_row_stock_entry(doc, row, scrap_share, gas_share):
 	se.set_posting_time = 1
 	se.custom_extrusion_shift = doc.shift
 	se.custom_extrusion_consolidated = 1
+	# Link the BOM this row was actually resolved against - traceability
+	# back to the recipe, same as every other Manufacture entry in this
+	# app. from_bom/use_multi_level_bom/fg_completed_qty only control the
+	# one-time "Get Items" auto-fill button (see apil_custom's other
+	# Manufacture-entry builders for the same reasoning) - they don't
+	# affect the items already built below, so it's safe to set them here
+	# purely so BOM No actually shows and reports link correctly.
+	se.bom_no = row.bom
+	se.from_bom = 1
+	se.use_multi_level_bom = 0
+	se.fg_completed_qty = row.ok_pcs
 	se.remarks = "Auto-created from Extrusion Log {0} (Shift {1}, {2}), FG row {3}: item {4} ({5})".format(
 		doc.name, doc.shift, doc.date, row.idx, row.sec_no, row.cut_length
 	)
