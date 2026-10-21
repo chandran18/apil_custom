@@ -1,0 +1,182 @@
+{
+ "actions": [],
+ "creation": "2026-09-11 00:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "item",
+  "batch_no_ref",
+  "section_break_output",
+  "cut_length",
+  "pieces",
+  "column_break_output",
+  "remarks",
+  "section_break_powder",
+  "powder_item",
+  "catalogue_weight",
+  "consumption_percent",
+  "column_break_powder",
+  "calculated_powder_consumption",
+  "actual_powder_consumption",
+  "section_break_stock",
+  "bom",
+  "rm_item",
+  "column_break_stock",
+  "available_stock",
+  "stock_entry",
+  "view_stock_entry",
+  "view_stock_ledger"
+ ],
+ "fields": [
+  {
+   "fieldname": "item",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "P/C Item",
+   "options": "Item",
+   "reqd": 1
+  },
+  {
+   "fieldname": "batch_no_ref",
+   "fieldtype": "Data",
+   "label": "Batch No"
+  },
+  {
+   "fieldname": "section_break_output",
+   "fieldtype": "Section Break",
+   "label": "Output"
+  },
+  {
+   "default": "6.4M Length",
+   "description": "The actual length this batch was coated at. Standard is 6.4M Length; for a special-order length, pick the item's matching alternate UOM here instead (set up under the Item's UOM table).",
+   "fieldname": "cut_length",
+   "fieldtype": "Link",
+   "label": "C/L",
+   "options": "UOM",
+   "reqd": 1
+  },
+  {
+   "fieldname": "pieces",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Pieces",
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_break_output",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "remarks",
+   "fieldtype": "Small Text",
+   "label": "Remarks"
+  },
+  {
+   "fieldname": "section_break_powder",
+   "fieldtype": "Section Break",
+   "label": "Powder / Paint Consumption"
+  },
+  {
+   "description": "Which powder/paint variant was actually used for this batch. Defaults from the item's BOM but is fully editable - different orders often coat the same profile in different RAL colours, so pick whatever was really used.",
+   "fieldname": "powder_item",
+   "fieldtype": "Link",
+   "label": "Powder/Paint Item",
+   "options": "Item"
+  },
+  {
+   "fieldname": "catalogue_weight",
+   "fieldtype": "Float",
+   "label": "Catalogue Weight (Kg)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "consumption_percent",
+   "fieldtype": "Percent",
+   "label": "Powder Consumption %",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_powder",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Catalogue Weight x Powder Consumption % x Pieces - for reference only, recalculated every time this is saved.",
+   "fieldname": "calculated_powder_consumption",
+   "fieldtype": "Float",
+   "label": "Calculated Powder Consumption (Kg)",
+   "read_only": 1
+  },
+  {
+   "description": "Defaults to the calculated figure and can be edited directly per batch - but if this row's colour has an entry on the document's Actual Total Consumption table, that measured total overrides this field (distributed across matching rows by Catalogue Weight x Pieces). This is the figure that goes onto the Stock Entry as the paint/powder item's quantity.",
+   "fieldname": "actual_powder_consumption",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Actual Powder Consumption (Kg)"
+  },
+  {
+   "fieldname": "section_break_stock",
+   "fieldtype": "Section Break",
+   "label": "Stock Linkage"
+  },
+  {
+   "fieldname": "bom",
+   "fieldtype": "Link",
+   "label": "BOM",
+   "options": "BOM",
+   "read_only": 1
+  },
+  {
+   "fieldname": "rm_item",
+   "fieldtype": "Data",
+   "label": "RM Item (M/F)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_stock",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "available_stock",
+   "fieldtype": "Float",
+   "label": "Available M/F Stock",
+   "read_only": 1
+  },
+  {
+   "fieldname": "stock_entry",
+   "fieldtype": "Link",
+   "label": "Stock Entry",
+   "no_copy": 1,
+   "options": "Stock Entry",
+   "read_only": 1
+  },
+  {
+   "depends_on": "eval:doc.stock_entry",
+   "fieldname": "view_stock_entry",
+   "fieldtype": "Button",
+   "label": "View Stock Entry"
+  },
+  {
+   "depends_on": "eval:doc.stock_entry",
+   "description": "Opens the Stock Ledger report filtered to exactly the entries this row's Stock Entry posted.",
+   "fieldname": "view_stock_ledger",
+   "fieldtype": "Button",
+   "label": "View Stock Ledger"
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-09-11 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Weight Based Sales Pricing",
+ "name": "Powder Coat Log Entry",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

@@ -1,0 +1,59 @@
+{
+ "actions": [],
+ "creation": "2026-09-11 00:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "item",
+  "actual_total_qty",
+  "column_break_1",
+  "distributed_qty"
+ ],
+ "fields": [
+  {
+   "description": "The powder/paint item this actual measured total applies to. Matched against every Batch row's own Powder/Paint Item.",
+   "fieldname": "item",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Powder/Paint Item",
+   "options": "Item",
+   "reqd": 1
+  },
+  {
+   "description": "The actual/measured total powder consumed for this colour across the whole document (e.g. weighed at the end of the shift) - enter it here instead of editing each Batch row's own Actual Powder Consumption by hand. It is divided across every Batch row using this colour in proportion to each row's Catalogue Weight x Pieces, and that per-row share overrides the row's own Actual Powder Consumption.",
+   "fieldname": "actual_total_qty",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Actual Total Consumption (Kg)",
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Sum, across every Batch row using this Powder/Paint Item, of the Actual Powder Consumption distributed to that row - recalculated every time this document is saved. Should equal Actual Total Consumption above; it will fall short only if no Batch row uses this colour.",
+   "fieldname": "distributed_qty",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Distributed Qty (Kg)",
+   "read_only": 1
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-09-11 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Weight Based Sales Pricing",
+ "name": "Powder Coat Log Consumption",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

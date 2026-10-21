@@ -153,6 +153,7 @@ doctype_js = {
 }
 doctype_list_js = {
 	"Extrusion Log": "public/js/extrusion_log_list.js",
+	"Stock Entry": "public/js/stock_entry_list.js",
 }
 # doctype_list_js = {"doctype" : "public/js/doctype_list.js"}
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
@@ -270,6 +271,8 @@ doc_events = {
 	"Powder Coat Log": {
 		"validate": "apil_custom.powder_coat_log.before_save",
 		"before_submit": "apil_custom.powder_coat_log.before_submit",
+		"on_submit": "apil_custom.powder_coat_log.on_submit",
+		"before_cancel": "apil_custom.powder_coat_log.before_cancel",
 	},
 	"Powder Coat Shift Production Log": {
 		"validate": "apil_custom.powder_coat_shift_production_log.before_save",

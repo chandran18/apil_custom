@@ -24,6 +24,7 @@
   "scrap_warehouse",
   "column_break_scrap",
   "scrap_qty",
+  "value_scrap_at_raw_material_rate",
   "section_break_gas",
   "gas_item",
   "gas_consumed",
@@ -132,6 +133,13 @@
    "fieldname": "scrap_qty",
    "fieldtype": "Float",
    "label": "Scrap Qty (Kg)"
+  },
+  {
+   "default": "0",
+   "description": "When enabled, the scrap line on every Stock Entry this document creates is valued at that row's own raw material rate instead of being left at zero. Applies only to Stock Entries created from this Extrusion Log.",
+   "fieldname": "value_scrap_at_raw_material_rate",
+   "fieldtype": "Check",
+   "label": "Value Scrap At Raw Material Rate"
   },
   {
    "fieldname": "section_break_gas",

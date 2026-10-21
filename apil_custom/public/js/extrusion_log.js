@@ -15,6 +15,7 @@ frappe.ui.form.on("Extrusion Log", {
 	refresh: function (frm) {
 		show_stock_indicator(frm);
 		set_cut_length_queries(frm);
+		add_stock_entry_connection(frm);
 	},
 	source_warehouse: function (frm) {
 		(frm.doc.fg_items || []).forEach(function (row) {
@@ -139,6 +140,29 @@ function calc_output_per_hr(frm, cdt, cdn) {
 		let hours = row.die_running_time / 3600;
 		if (hours > 0) frappe.model.set_value(cdt, cdn, "output_per_hr", flt(row.output / hours, 2));
 	}
+}
+
+function add_stock_entry_connection(frm) {
+	// Frappe's built-in "Connections" panel only shows reverse references -
+	// doctypes that have a field pointing AT this document. That doesn't
+	// apply here: it's this document's own child table (fg_items.stock_entry)
+	// that points OUT to Stock Entry, so there's nothing for the automatic
+	// Connections scan to find. This button is the practical substitute:
+	// a document-level (not buried per-row) shortcut to a Stock Entry list
+	// correctly filtered to exactly the entries this document created.
+	const stock_entries = (frm.doc.fg_items || [])
+		.map(function (row) { return row.stock_entry; })
+		.filter(Boolean);
+
+	if (!stock_entries.length) return;
+
+	frm.add_custom_button(
+		__("Stock Entry ({0})", [stock_entries.length]),
+		function () {
+			frappe.set_route("List", "Stock Entry", { name: ["in", stock_entries] });
+		},
+		__("View")
+	);
 }
 
 function show_stock_indicator(frm) {

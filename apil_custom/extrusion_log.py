@@ -163,6 +163,10 @@ def on_submit(doc, method=None):
 
 		se = _build_fg_row_stock_entry(doc, row, scrap_share, gas_share)
 		se.insert(ignore_permissions=True)
+
+		if doc.value_scrap_at_raw_material_rate:
+			_value_scrap_at_raw_material_rate(se)
+
 		created.append((row, se))
 
 		frappe.db.set_value("Extrusion Log FG Item", row.name, "stock_entry", se.name)
@@ -215,6 +219,7 @@ def _build_fg_row_stock_entry(doc, row, scrap_share, gas_share):
 	se.set_posting_time = 1
 	se.custom_extrusion_shift = doc.shift
 	se.custom_extrusion_consolidated = 1
+	se.custom_extrusion_log = doc.name
 	# Link the BOM this row was actually resolved against - traceability
 	# back to the recipe, same as every other Manufacture entry in this
 	# app. from_bom/use_multi_level_bom/fg_completed_qty only control the
@@ -271,11 +276,14 @@ def _build_fg_row_stock_entry(doc, row, scrap_share, gas_share):
 	})
 
 	if scrap_share and scrap_share > 0:
-		# No rate here - dross/scrap has no established value at the time
-		# of manufacture (it's only worth something when actually sold,
-		# at whatever the market pays then). Leave rate/amount at 0 rather
-		# than asserting a made-up figure; whoever sells the scrap fills
-		# in the real rate on that transaction.
+		# No rate here by default - dross/scrap has no established value at
+		# the time of manufacture (it's only worth something when actually
+		# sold, at whatever the market pays then). Leave rate/amount at 0
+		# rather than asserting a made-up figure; whoever sells the scrap
+		# fills in the real rate on that transaction. If this document has
+		# "Value Scrap At Raw Material Rate" ticked, _value_scrap_at_raw_material_rate
+		# overrides this with the row's own resolved raw material rate right
+		# after insert, once that rate actually exists.
 		se.append("items", {
 			"item_code": doc.scrap_item,
 			"qty": scrap_share,
@@ -285,6 +293,26 @@ def _build_fg_row_stock_entry(doc, row, scrap_share, gas_share):
 		})
 
 	return se
+
+
+def _value_scrap_at_raw_material_rate(se):
+	"""Set the scrap row's rate to match the raw material row's rate on this
+	same Stock Entry. Has to run after se.insert(), not while building the
+	document - the raw material row's basic_rate isn't known yet at that
+	point (it's an outgoing/consumption row, so ERPNext always resolves its
+	rate from the warehouse's own valuation during insert, unconditionally
+	overwriting anything set beforehand - see set_rate_for_outgoing_items).
+	Re-saves the (still-Draft) Stock Entry so the new scrap rate sticks.
+	"""
+	rm_row = next((d for d in se.items if d.s_warehouse and not d.is_finished_item and not d.is_scrap_item), None)
+	scrap_row = next((d for d in se.items if d.is_scrap_item), None)
+	if not rm_row or not scrap_row or not rm_row.basic_rate:
+		return
+
+	scrap_row.basic_rate = rm_row.basic_rate
+	scrap_row.basic_amount = flt(scrap_row.qty) * rm_row.basic_rate
+	scrap_row.set_basic_rate_manually = 1
+	se.save(ignore_permissions=True)
 
 
 @frappe.whitelist()
