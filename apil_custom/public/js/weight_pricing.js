@@ -163,7 +163,7 @@ function apil_apply_weight_rate(frm, cdt, cdn) {
 // own Discount Price rows (e.g. "PC", "PC - Bulk", "PC - VIP", "Non-PC"),
 // so more than one discount tier per Category can be picked manually.
 // A blank selection keeps the old auto-match-by-Item-Category behaviour.
-function apil_refresh_discount_category_options(frm) {
+function apil_refresh_discount_category_options(frm, retried) {
 	let customer = apil_get_customer(frm);
 	let grid = frm.fields_dict.items && frm.fields_dict.items.grid;
 
@@ -174,6 +174,15 @@ function apil_refresh_discount_category_options(frm) {
 	let field = grid.get_field("custom_discount_category");
 
 	if (!field || !field.df) {
+		// The grid can still be mid-render when this first runs (e.g.
+		// right after onload on a document that already has item rows).
+		// One short retry covers that without looping forever.
+		if (!retried) {
+			setTimeout(function () {
+				apil_refresh_discount_category_options(frm, true);
+			}, 400);
+		}
+
 		return;
 	}
 
@@ -396,6 +405,14 @@ function apil_set_ral_query(frm) {
 		},
 		onload: function (frm) {
 			apil_set_ral_query(frm);
+			apil_refresh_discount_category_options(frm);
+		},
+		// onload/refresh can fire before the items grid has actually
+		// finished rendering its columns, so grid.get_field() comes back
+		// empty and the Category dropdown is left with no real options.
+		// onload_post_render fires once the form (grid included) is fully
+		// in the DOM, which is what this needs.
+		onload_post_render: function (frm) {
 			apil_refresh_discount_category_options(frm);
 		},
 		refresh: function (frm) {
