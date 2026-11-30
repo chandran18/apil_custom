@@ -173,7 +173,7 @@ function apil_refresh_discount_category_options(frm) {
 
 	let field = grid.get_field("custom_discount_category");
 
-	if (!field) {
+	if (!field || !field.df) {
 		return;
 	}
 
@@ -192,14 +192,36 @@ function apil_refresh_discount_category_options(frm) {
 		},
 
 		callback: function (r) {
+			// Re-fetch fresh references instead of trusting the ones
+			// captured above - the user may have switched forms, or the
+			// grid may have been torn down/rebuilt, while this request
+			// was still in flight.
+			let current_grid =
+				frm.fields_dict.items
+				&& frm.fields_dict.items.grid;
+
+			if (!current_grid) {
+				return;
+			}
+
+			let current_field = current_grid.get_field(
+				"custom_discount_category"
+			);
+
+			if (!current_field || !current_field.df) {
+				return;
+			}
+
 			let categories = (r.message || []).map(
 				function (row) {
 					return row.category;
 				}
 			);
 
-			field.df.options = [""].concat(categories).join("\n");
-			grid.refresh();
+			current_field.df.options =
+				[""].concat(categories).join("\n");
+
+			current_grid.refresh();
 		},
 	});
 }
