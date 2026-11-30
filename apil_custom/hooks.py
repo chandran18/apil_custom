@@ -521,6 +521,20 @@ for _apil_event in ("before_validate", "validate"):
     _apil_customer_events[_apil_event] = _apil_handlers
 
 
+# APIL_DISCOUNT_CATEGORY_DUPLICATE_GUARD_V1
+_apil_discount_cat_handlers = _apil_customer_events.get("validate", [])
+if isinstance(_apil_discount_cat_handlers, str):
+    _apil_discount_cat_handlers = [_apil_discount_cat_handlers]
+else:
+    _apil_discount_cat_handlers = list(_apil_discount_cat_handlers)
+_apil_discount_cat_handler = (
+    "apil_custom.weight_pricing.sales.validate_discount_price_categories"
+)
+if _apil_discount_cat_handler not in _apil_discount_cat_handlers:
+    _apil_discount_cat_handlers.append(_apil_discount_cat_handler)
+_apil_customer_events["validate"] = _apil_discount_cat_handlers
+
+
 # APIL_POWDER_LINK_LIFECYCLE_V1
 _apil_powder_events = doc_events.setdefault("Powder Coat Log", {})
 _apil_old_cancel = "apil_custom.powder_coat_log.before_cancel"

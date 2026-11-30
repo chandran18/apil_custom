@@ -454,3 +454,34 @@ def get_weight_amount_preview(
             bool(sales_order_mode),
         **result,
     }
+
+
+def validate_discount_price_categories(doc, method=None):
+    """Customer validate hook.
+
+    Customer Discount Price.category is free text so a customer can have
+    more than one PC (or Non-PC) tier - but MySQL compares text
+    case-insensitively by default, so "Non-PC" and "Non-pc" look identical
+    to a lookup. Without this check two such rows silently collide: which
+    discount percent actually gets used becomes whichever row the database
+    happens to return first, not a deliberate choice.
+    """
+
+    seen = {}
+
+    for row in doc.get("discount_prices") or []:
+        if not row.category:
+            continue
+
+        key = row.category.strip().lower()
+
+        if key in seen and seen[key] != row.category:
+            frappe.throw(
+                'Discount Price rows "{0}" and "{1}" differ only by '
+                "letter case - APIL Weight-Based Pricing cannot tell them "
+                "apart (database text comparisons ignore case). Rename one "
+                "of them to something clearly different, e.g. "
+                '"{1} - Tier 2".'.format(seen[key], row.category)
+            )
+
+        seen[key] = row.category

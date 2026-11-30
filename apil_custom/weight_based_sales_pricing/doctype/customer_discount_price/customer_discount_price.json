@@ -11,11 +11,12 @@
  ],
  "fields": [
   {
-   "description": "A short name for this discount row, e.g. \"PC\", \"PC - Bulk\", \"PC - VIP\", \"Non-PC\". An Item whose own Category (PC/Non-PC) matches this exactly is discounted automatically. Add more than one row with names starting \"PC\" (or \"Non-PC\") to offer several tiers - pick the one you want directly on the Quotation/Sales Order/Sales Invoice line's Category field.",
+   "description": "A fixed list, so no two rows can differ only by letter case (which the database would otherwise confuse). An Item whose own Category (PC/Non-PC) matches a row here exactly is discounted automatically. Add a Tier 2/Tier 3 row for the same PC or Non-PC group to offer more than one rate - pick the exact one you want directly on the Quotation/Sales Order/Sales Invoice line's Category field.",
    "fieldname": "category",
-   "fieldtype": "Data",
+   "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Category",
+   "options": "PC\nNon-PC\nPC - Tier 2\nNon-PC - Tier 2\nPC - Tier 3\nNon-PC - Tier 3",
    "reqd": 1
   },
   {
