@@ -159,83 +159,6 @@ function apil_apply_weight_rate(frm, cdt, cdn) {
 }
 
 
-// Populates the Category dropdown on every item row with this customer's
-// own Discount Price rows (e.g. "PC", "PC - Bulk", "PC - VIP", "Non-PC"),
-// so more than one discount tier per Category can be picked manually.
-// A blank selection keeps the old auto-match-by-Item-Category behaviour.
-function apil_refresh_discount_category_options(frm, retried) {
-	let customer = apil_get_customer(frm);
-	let grid = frm.fields_dict.items && frm.fields_dict.items.grid;
-
-	if (!grid) {
-		return;
-	}
-
-	let field = grid.get_field("custom_discount_category");
-
-	if (!field || !field.df) {
-		// The grid can still be mid-render when this first runs (e.g.
-		// right after onload on a document that already has item rows).
-		// One short retry covers that without looping forever.
-		if (!retried) {
-			setTimeout(function () {
-				apil_refresh_discount_category_options(frm, true);
-			}, 400);
-		}
-
-		return;
-	}
-
-	if (!customer) {
-		field.df.options = "";
-		grid.refresh();
-		return;
-	}
-
-	frappe.call({
-		method:
-			"apil_custom.weight_pricing.sales.get_customer_discount_rows",
-
-		args: {
-			customer: customer,
-		},
-
-		callback: function (r) {
-			// Re-fetch fresh references instead of trusting the ones
-			// captured above - the user may have switched forms, or the
-			// grid may have been torn down/rebuilt, while this request
-			// was still in flight.
-			let current_grid =
-				frm.fields_dict.items
-				&& frm.fields_dict.items.grid;
-
-			if (!current_grid) {
-				return;
-			}
-
-			let current_field = current_grid.get_field(
-				"custom_discount_category"
-			);
-
-			if (!current_field || !current_field.df) {
-				return;
-			}
-
-			let categories = (r.message || []).map(
-				function (row) {
-					return row.category;
-				}
-			);
-
-			current_field.df.options =
-				[""].concat(categories).join("\n");
-
-			current_grid.refresh();
-		},
-	});
-}
-
-
 [
 	"Quotation Item",
 	"Sales Order Item",
@@ -311,8 +234,6 @@ function apil_refresh_discount_category_options(frm, retried) {
 ].forEach(function (doctype) {
 	frappe.ui.form.on(doctype, {
 		customer: function (frm) {
-			apil_refresh_discount_category_options(frm);
-
 			(frm.doc.items || []).forEach(
 				function (row) {
 					apil_apply_weight_rate(
@@ -329,8 +250,6 @@ function apil_refresh_discount_category_options(frm, retried) {
 
 frappe.ui.form.on("Quotation", {
 	quotation_to: function (frm) {
-		apil_refresh_discount_category_options(frm);
-
 		if (
 			frm.doc.quotation_to !== "Customer"
 		) {
@@ -349,8 +268,6 @@ frappe.ui.form.on("Quotation", {
 	},
 
 	party_name: function (frm) {
-		apil_refresh_discount_category_options(frm);
-
 		if (
 			frm.doc.quotation_to !== "Customer"
 			|| !frm.doc.party_name
@@ -405,19 +322,9 @@ function apil_set_ral_query(frm) {
 		},
 		onload: function (frm) {
 			apil_set_ral_query(frm);
-			apil_refresh_discount_category_options(frm);
-		},
-		// onload/refresh can fire before the items grid has actually
-		// finished rendering its columns, so grid.get_field() comes back
-		// empty and the Category dropdown is left with no real options.
-		// onload_post_render fires once the form (grid included) is fully
-		// in the DOM, which is what this needs.
-		onload_post_render: function (frm) {
-			apil_refresh_discount_category_options(frm);
 		},
 		refresh: function (frm) {
 			apil_set_ral_query(frm);
-			apil_refresh_discount_category_options(frm);
 		},
 	});
 });
