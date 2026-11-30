@@ -6,12 +6,30 @@ APIL_LIVE_SITE = "erp.aluproductindustries.com"
 
 
 def _get_base_rate_and_discount(item_code, customer):
-    """Return APIL base Rate/Kg and customer PC/Non-PC discount."""
+    """Return APIL base Rate/Kg and customer PC/Non-PC discount.
+
+    Customers billing in USD (Customer.default_currency == "USD") get
+    APIL Settings.default_rate_per_kg_usd instead of the normal (KES)
+    default_rate_per_kg - one flat rate per currency, same as KES. Everything
+    else about the calculation (category discount, weight basis) stays the
+    same regardless of currency.
+    """
+
+    billing_currency = (
+        frappe.db.get_value("Customer", customer, "default_currency")
+        if customer
+        else None
+    )
+    rate_field = (
+        "default_rate_per_kg_usd"
+        if billing_currency == "USD"
+        else "default_rate_per_kg"
+    )
 
     base_rate = (
         frappe.db.get_single_value(
             "APIL Settings",
-            "default_rate_per_kg",
+            rate_field,
         )
         or 0
     )
@@ -40,23 +58,6 @@ def _get_base_rate_and_discount(item_code, customer):
     return flt(base_rate), flt(discount_percent)
 
 
-def _get_price_list_rate(item_code, price_list):
-    """Read the gross Item Price rate from the selected selling price list."""
-
-    if not item_code or not price_list:
-        return 0
-
-    rate = frappe.db.get_value(
-        "Item Price",
-        {
-            "item_code": item_code,
-            "price_list": price_list,
-        },
-        "price_list_rate",
-    )
-    return flt(rate)
-
-
 def _get_customer_from_document(doc):
     """Resolve Customer from selling documents."""
 
@@ -78,7 +79,6 @@ def _compute_weight_pricing(
     rate_per_kg,
     actual_weight=0,
     force_catalogue_weight=False,
-    base_rate_override=None,
 ):
     """Shared APIL Weight x Rate/Kg calculation.
 
@@ -146,12 +146,6 @@ def _compute_weight_pricing(
             customer,
         )
     )
-
-    # USD documents derive their base Rate/Kg from the fetched USD
-    # Price List rate instead of APIL Settings.default_rate_per_kg.
-    # The customer discount and weight basis below remain identical to KES.
-    if base_rate_override is not None:
-        base_rate_per_kg = flt(base_rate_override)
 
     # Preserve existing APIL commercial rule:
     #
@@ -263,14 +257,6 @@ def set_weight_and_amount(doc, method=None):
         and doc.doctype == "Quotation"
     )
 
-    # USD documents use the dedicated USD Price List as the gross rate,
-    # then run through the same APIL weight basis and customer discount
-    # pipeline as KES documents.
-    usd_document = (
-        frappe.local.site == APIL_LIVE_SITE
-        and getattr(doc, "currency", None) == "USD"
-    )
-
     changed = False
 
     for item in doc.items:
@@ -280,35 +266,6 @@ def set_weight_and_amount(doc, method=None):
             else (item.get("custom_rate_per_kg") or 0)
         )
 
-        base_rate_override = None
-        if usd_document:
-            # Preliminary pass uses the same weight basis as KES:
-            # catalogue weight for Quotation/Sales Order and the customer's
-            # billing weight basis for Sales Invoice. The fetched USD
-            # price-list rate is a gross per-piece amount, so convert it to
-            # the implied USD/Kg before applying the customer discount.
-            gross_result = _compute_weight_pricing(
-                item.item_code,
-                customer,
-                item.qty,
-                0,
-                item.get("custom_actual_weight") or 0,
-                force_catalogue_weight=force_catalogue_weight,
-                base_rate_override=0,
-            )
-            if gross_result is None:
-                continue
-
-            weight_used = flt(gross_result["weight_used"])
-            if weight_used and flt(item.qty):
-                gross_rate = _get_price_list_rate(
-                    item.item_code,
-                    getattr(doc, "selling_price_list", None),
-                )
-                base_rate_override = (
-                    gross_rate * flt(item.qty) / weight_used
-                )
-
         result = _compute_weight_pricing(
             item.item_code,
             customer,
@@ -316,7 +273,6 @@ def set_weight_and_amount(doc, method=None):
             incoming_rate,
             item.get("custom_actual_weight") or 0,
             force_catalogue_weight=force_catalogue_weight,
-            base_rate_override=base_rate_override,
         )
 
         if result is None:
@@ -398,7 +354,13 @@ def get_weight_amount_preview(
     currency=None,
     selling_price_list=None,
 ):
-    """Live UI preview using the authoritative server calculation."""
+    """Live UI preview using the authoritative server calculation.
+
+    gross_rate/currency/selling_price_list are accepted for backward
+    compatibility with the client script's call signature, but the base
+    Rate/Kg now always comes from APIL Settings (KES or USD) via
+    _get_base_rate_and_discount - see set_weight_and_amount docstring.
+    """
 
     quotation_mode = cint(quotation_mode)
     sales_order_mode = cint(sales_order_mode)
@@ -435,34 +397,6 @@ def get_weight_amount_preview(
     if quotation_mode:
         rate_per_kg = 0
 
-    base_rate_override = None
-    if currency == "USD":
-        # Always re-read the gross USD price-list rate. Using the row's
-        # current rate would apply the discount again on every preview.
-        gross_rate = _get_price_list_rate(
-            item_code,
-            selling_price_list,
-        )
-        gross_result = _compute_weight_pricing(
-            item_code,
-            customer,
-            qty,
-            0,
-            actual_weight,
-            force_catalogue_weight=force_catalogue_weight,
-            base_rate_override=0,
-        )
-        if (
-            gross_rate
-            and gross_result
-            and flt(gross_result["weight_used"])
-            and flt(qty)
-        ):
-            base_rate_override = (
-                flt(gross_rate) * flt(qty)
-                / flt(gross_result["weight_used"])
-            )
-
     result = _compute_weight_pricing(
         item_code,
         customer,
@@ -470,7 +404,6 @@ def get_weight_amount_preview(
         rate_per_kg,
         actual_weight,
         force_catalogue_weight=force_catalogue_weight,
-        base_rate_override=base_rate_override,
     )
 
     if result is None:
