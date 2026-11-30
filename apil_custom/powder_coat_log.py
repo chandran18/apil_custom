@@ -83,7 +83,7 @@ def before_save(doc, method=None):
 		# orders often coat the same profile in a different real RAL colour
 		# than whatever the BOM happens to carry.
 		if not row.powder_item:
-			row.powder_item = bom_paint_item
+			pass  # JAMIC: RAL is operator-selected; never derive/overwrite from Item or BOM.
 
 		if row.rm_item and doc.source_warehouse:
 			row.available_stock = frappe.db.get_value(
@@ -96,34 +96,94 @@ def before_save(doc, method=None):
 	# replaces whatever is on each matching row, distributed by the same
 	# Catalogue Weight x Pieces share rule used for Extra Wastage below. A
 	# colour not listed here is untouched - each row keeps its own value.
-	consumption_actual_by_item = {c.item: flt(c.actual_total_qty) for c in doc.actual_consumption if c.item}
+	# Always reset displayed distributed totals before recalculation so
+	# an old value can never survive after a RAL/quantity is changed.
+	for c in doc.actual_consumption:
+		c.distributed_qty = 0
+
+	consumption_actual_by_item = {
+		c.item: flt(c.actual_total_qty)
+		for c in doc.actual_consumption
+		if c.item
+	}
 
 	if consumption_actual_by_item:
-		consumption_basis_by_item = {}
-		for row in doc.entries:
-			if row.powder_item in consumption_actual_by_item:
-				consumption_basis_by_item[row.powder_item] = consumption_basis_by_item.get(row.powder_item, 0) + (
-					flt(row.catalogue_weight) * flt(row.pieces)
-				)
-
-		for row in doc.entries:
-			if row.powder_item not in consumption_actual_by_item:
-				continue
-			total_actual = consumption_actual_by_item[row.powder_item]
-			basis_total = consumption_basis_by_item.get(row.powder_item, 0)
-			row_basis = flt(row.catalogue_weight) * flt(row.pieces)
-			if total_actual and basis_total:
-				row.actual_powder_consumption = round((row_basis / basis_total) * total_actual, 4)
-
 		distributed_totals = {}
-		for row in doc.entries:
-			if row.powder_item in consumption_actual_by_item:
-				distributed_totals[row.powder_item] = distributed_totals.get(row.powder_item, 0) + flt(
-					row.actual_powder_consumption
-				)
+
+		for powder_item, total_actual in consumption_actual_by_item.items():
+			matching_rows = [
+				row
+				for row in doc.entries
+				if row.powder_item == powder_item
+			]
+
+			if not matching_rows:
+				continue
+
+			# Distribution basis is the system-calculated powder
+			# requirement of each batch:
+			#
+			# Catalogue Weight
+			# x Consumption %
+			# x Pieces
+			#
+			# This is more accurate than Catalogue Weight x Pieces
+			# because different P/C items may have different configured
+			# powder-consumption percentages.
+			basis_total = sum(
+				flt(row.calculated_powder_consumption)
+				for row in matching_rows
+			)
+
+			if total_actual and basis_total:
+				allocated_so_far = 0
+
+				for index, row in enumerate(matching_rows):
+					is_last = (
+						index ==
+						len(matching_rows) - 1
+					)
+
+					if is_last:
+						# Force the last batch to absorb any
+						# 4-decimal rounding residue so that
+						# allocations equal the measured total
+						# exactly.
+						qty = round(
+							flt(total_actual)
+							- allocated_so_far,
+							4,
+						)
+
+					else:
+						qty = round(
+							(
+								flt(
+									row.calculated_powder_consumption
+								)
+								/ basis_total
+							)
+							* flt(total_actual),
+							4,
+						)
+
+						allocated_so_far += qty
+
+					row.actual_powder_consumption = qty
+
+			distributed_totals[powder_item] = round(
+				sum(
+					flt(row.actual_powder_consumption)
+					for row in matching_rows
+				),
+				4,
+			)
+
 		for c in doc.actual_consumption:
 			if c.item in distributed_totals:
-				c.distributed_qty = round(distributed_totals[c.item], 4)
+				c.distributed_qty = (
+					distributed_totals[c.item]
+				)
 
 
 def before_submit(doc, method=None):
@@ -134,6 +194,8 @@ def before_submit(doc, method=None):
 	aggregate check across all rows in this single document is enough,
 	the same reasoning that applies on the Extrusion side.
 	"""
+	_materialize_saved_rounds_for_submit(doc)
+
 	if not doc.entries:
 		frappe.throw("Add at least one batch before submitting.")
 
@@ -182,9 +244,17 @@ def before_submit(doc, method=None):
 		key = (row.rm_item, doc.source_warehouse)
 		rm_needed[key] = rm_needed.get(key, 0) + flt(row.pieces) * flt(conversion_factor)
 
+	# Global Stock Settings already permits negative stock. honour it here
+	# so a Powder Coat Log cannot be blocked by this local pre-check when
+	# the business has explicitly enabled negative stock.
+	allow_negative_stock = frappe.db.get_single_value(
+		"Stock Settings",
+		"allow_negative_stock",
+	)
+
 	for (rm_item, warehouse), needed in rm_needed.items():
 		available_qty = frappe.db.get_value("Bin", {"item_code": rm_item, "warehouse": warehouse}, "actual_qty") or 0
-		if flt(needed) > flt(available_qty):
+		if flt(needed) > flt(available_qty) and not allow_negative_stock:
 			frappe.throw(
 				"Insufficient {0} stock in {1}: available {2}, this document needs {3} across its batches. "
 				"Please arrange more stock before submitting.".format(rm_item, warehouse, available_qty, needed),
@@ -221,6 +291,13 @@ def on_submit(doc, method=None):
 
 		for row in rows:
 			frappe.db.set_value("Powder Coat Log Entry", row.name, "stock_entry", se.name)
+			if getattr(row, "round_snapshot_ref", None):
+				frappe.db.set_value(
+					"Powder Coat Round Batch",
+					row.round_snapshot_ref,
+					"stock_entry",
+					se.name,
+				)
 
 	frappe.msgprint(
 		"Created {0} draft Stock Entry(s) - one per item/colour group, each including its powder/paint "
@@ -245,9 +322,71 @@ def before_cancel(doc, method=None):
 		se_name = row.stock_entry
 		row.stock_entry = None
 		frappe.db.set_value("Powder Coat Log Entry", row.name, "stock_entry", None)
+		if getattr(row, "round_snapshot_ref", None):
+			frappe.db.set_value(
+				"Powder Coat Round Batch",
+				row.round_snapshot_ref,
+				"stock_entry",
+				None,
+			)
 		se = frappe.get_doc("Stock Entry", se_name)
 		if se.docstatus == 1:
 			se.cancel()
+
+
+def _resolve_powder_valuation_rate(item_code, warehouse):
+	"""Resolve a positive issue rate for a Powder/RAL consumable.
+
+	The stock is normally issued from Stores, but some RALs only have a
+	Bin valuation elsewhere (e.g. Powder Coating). Prefer the issuing
+	warehouse, then any live Bin, then the Item master, then the latest
+	positive ledger rate. Never return a negative rate.
+	"""
+	if not item_code:
+		return 0
+
+	rate = flt(
+		frappe.db.get_value(
+			"Bin",
+			{"item_code": item_code, "warehouse": warehouse},
+			"valuation_rate",
+		)
+	) if warehouse else 0
+
+	if rate <= 0:
+		bin_row = frappe.db.sql(
+			"""select valuation_rate from `tabBin`
+			   where item_code=%s and coalesce(valuation_rate, 0) > 0
+			   order by modified desc limit 1""",
+			(item_code,),
+			as_dict=True,
+		)
+		if bin_row:
+			rate = flt(bin_row[0].valuation_rate)
+
+	if rate <= 0:
+		rate = flt(
+			frappe.db.get_value("Item", item_code, "valuation_rate")
+		)
+
+	if rate <= 0:
+		ledger_row = frappe.db.sql(
+			"""select valuation_rate, incoming_rate
+			   from `tabStock Ledger Entry`
+			   where item_code=%s
+			     and (coalesce(valuation_rate, 0) > 0
+			          or coalesce(incoming_rate, 0) > 0)
+			   order by posting_date desc, creation desc limit 1""",
+			(item_code,),
+			as_dict=True,
+		)
+		if ledger_row:
+			rate = flt(
+				ledger_row[0].valuation_rate
+				or ledger_row[0].incoming_rate
+			)
+
+	return max(rate, 0)
 
 
 def _build_group_stock_entry(doc, item, cut_length, powder_item, rows):
@@ -281,11 +420,21 @@ def _build_group_stock_entry(doc, item, cut_length, powder_item, rows):
 	})
 
 	if powder_item and paint_total > 0:
+		powder_rate = _resolve_powder_valuation_rate(
+			powder_item,
+			doc.consumables_warehouse,
+		)
+		powder_amount = flt(paint_total) * flt(powder_rate)
 		se.append("items", {
 			"item_code": powder_item,
 			"qty": paint_total,
 			"uom": "Kg",
 			"s_warehouse": doc.consumables_warehouse,
+			"rate": powder_rate,
+			"basic_rate": powder_rate,
+			"valuation_rate": powder_rate,
+			"amount": powder_amount,
+			"basic_amount": powder_amount,
 		})
 
 	# No manual rate here - Manufacture type auto-costs the finished item
@@ -304,23 +453,73 @@ def _build_group_stock_entry(doc, item, cut_length, powder_item, rows):
 
 
 @frappe.whitelist()
-def query_powder_items(doctype, txt, searchfield, start, page_len, filters):
-	"""Link-query for a batch row's Powder/Paint Item field: only offer real
-	powder/paint items (named "RAL ..." in this catalog), not the furnace
-	chemicals and filters that share the same generic 'Consumables' item
-	group - see public/js/powder_coat_log.js.
+def query_powder_items(
+	doctype,
+	txt,
+	searchfield,
+	start,
+	page_len,
+	filters,
+):
+	"""RAL/Powder Item picker used by Powder Coat Log.
+
+	If allowed_rals is supplied by the Actual Total Consumption
+	child table, return only RALs actually used by the current
+	capture round.
 	"""
-	return frappe.db.sql(
-		"""
-		select name from `tabItem`
-		where item_code like 'RAL%%'
-		and disabled = 0
-		and name like %(txt)s
-		order by name
-		limit %(start)s, %(page_len)s
-		""",
-		{"txt": "%{0}%".format(txt or ""), "start": start, "page_len": page_len},
+	if isinstance(filters, str):
+		filters = frappe.parse_json(filters)
+
+	filters = filters or {}
+
+	allowed_rals = filters.get(
+		"allowed_rals"
 	)
+
+	item_filters = [
+		["Item", "disabled", "=", 0],
+		["Item", "item_code", "like", "RAL%"],
+		[
+			"Item",
+			"name",
+			"like",
+			"%{0}%".format(txt or ""),
+		],
+	]
+
+	if allowed_rals is not None:
+		if not isinstance(
+			allowed_rals,
+			(list, tuple),
+		):
+			allowed_rals = [
+				allowed_rals
+			]
+
+		item_filters.append(
+			[
+				"Item",
+				"name",
+				"in",
+				list(allowed_rals),
+			]
+		)
+
+	names = frappe.get_all(
+		"Item",
+		filters=item_filters,
+		pluck="name",
+		order_by="name asc",
+		limit_start=int(start or 0),
+		limit_page_length=int(
+			page_len or 20
+		),
+	)
+
+	return [
+		[name]
+		for name in names
+	]
 
 
 @frappe.whitelist()
@@ -353,3 +552,567 @@ def get_powder_coat_rm_availability(item_code, warehouse):
 		) or 0
 
 	return result
+
+# === JAMIC POWDER ROUND CAPTURE START ===
+
+
+def enable_round_workflow_on_insert(doc, method=None):
+	"""All newly-created Powder Coat Logs use the round workflow.
+
+	Existing historical documents remain legacy records and are not
+	converted or recalculated.
+	"""
+	doc.round_workflow_enabled = 1
+
+
+
+def _copy_common_round_fields(source, target):
+	"""Copy only fields that physically exist on the target child DocType."""
+	target_meta = frappe.get_meta(target.doctype)
+
+	valid = {
+		df.fieldname
+		for df in target_meta.fields
+		if df.fieldname
+	}
+
+	source_values = source.as_dict()
+
+	for fieldname in valid:
+		if fieldname == "round_no":
+			continue
+
+		if fieldname not in source_values:
+			continue
+
+		target.set(
+			fieldname,
+			source_values.get(fieldname),
+		)
+
+
+@frappe.whitelist()
+def save_capture_round(docname):
+	"""Freeze the current Powder Coat working rows as one immutable round.
+
+	The current Batches and Actual Total Consumption tables remain the
+	operator's working area. When this method runs their fully calculated
+	values are copied into hidden historical snapshot tables, a compact
+	Rounds History row is created, and the working tables are cleared for
+	the next capture round.
+	"""
+	doc = frappe.get_doc(
+		"Powder Coat Log",
+		docname,
+	)
+
+	doc.check_permission("write")
+
+	# An older Draft created before the round feature can explicitly
+	# opt into the new workflow simply by using Save This Round.
+	doc.round_workflow_enabled = 1
+
+	if doc.docstatus != 0:
+		frappe.throw(
+			"Capture rounds can only be added while the Powder Coat Log is Draft."
+		)
+
+	if not doc.entries:
+		frappe.throw(
+			"Add at least one batch before saving this round."
+		)
+
+	# IMPORTANT:
+	# Resolve the normal Powder Coat Log batch data FIRST.
+	#
+	# before_save() resolves/refreshes:
+	#   - BOM
+	#   - catalogue weight
+	#   - powder consumption percentage
+	#   - calculated powder consumption
+	#   - M/F item
+	#   - Powder/RAL item
+	#
+	# RAL validation must happen AFTER this resolution; otherwise a
+	# valid operator-selected RAL can be rejected because row.powder_item
+	# has not yet been populated/refreshed on the server.
+	# === JAMIC ONE RAL PER ROUND START ===
+	# Each capture round has exactly ONE RAL.
+	#
+	# The operator does NOT select RAL against each Batch.
+	# Instead:
+	#   - Batches contain the P/C items/pieces being loaded.
+	#   - Actual Total Consumption contains exactly one RAL.
+	#   - That RAL applies to every Batch in this round.
+	#   - The measured Kg is distributed across every Batch using
+	#     each Batch's calculated powder requirement as the basis.
+
+	round_consumptions = [
+		row
+		for row in doc.actual_consumption
+		if row.item or flt(row.actual_total_qty)
+	]
+
+	if len(round_consumptions) != 1:
+		frappe.throw(
+			"Each Powder Coat capture round must have exactly one "
+			"Actual RAL Consumption row. Select one RAL and enter "
+			"the measured consumption for this round.",
+			title="One RAL Required Per Round",
+		)
+
+	round_consumption = round_consumptions[0]
+
+	if not round_consumption.item:
+		frappe.throw(
+			"Select the RAL / Powder Item used in this round.",
+			title="Round RAL Required",
+		)
+
+	round_ral = str(
+		round_consumption.item
+	).strip()
+
+	measured_actual = flt(
+		round_consumption.actual_total_qty
+	)
+
+	if measured_actual <= 0:
+		frappe.throw(
+			"Actual RAL Consumption must be greater than zero.",
+			title="Actual RAL Consumption Required",
+		)
+
+	# The single RAL selected under Actual Total Consumption is the
+	# authoritative RAL for ALL Batches in this capture round.
+	for row in doc.entries:
+		row.powder_item = round_ral
+
+	# Resolve normal batch information:
+	# BOM, catalogue weight, consumption percentage, M/F item,
+	# calculated powder requirement, stock information, etc.
+	before_save(doc)
+
+	# Re-assert the operator-selected round RAL after before_save().
+	# This guarantees no BOM/default RAL can override the production RAL.
+	for row in doc.entries:
+		row.powder_item = round_ral
+
+	# Distribute the measured round consumption according to each
+	# Batch's CALCULATED powder requirement.
+	#
+	#     Batch Actual
+	#       =
+	#     Batch Calculated Powder
+	#       ---------------------
+	#     Total Calculated Powder
+	#       x
+	#     Measured Round RAL Kg
+	#
+	# The final Batch absorbs any 4-decimal rounding residue so that
+	# the distributed total equals the measured quantity exactly.
+
+	basis_total = sum(
+		flt(row.calculated_powder_consumption)
+		for row in doc.entries
+	)
+
+	if basis_total <= 0:
+		frappe.throw(
+			"Calculated powder consumption for this round is zero. "
+			"Check Catalogue Weight and Powder Consumption % on "
+			"the Batch items.",
+			title="Cannot Distribute RAL Consumption",
+		)
+
+	allocated_so_far = 0
+
+	for index, row in enumerate(doc.entries):
+		is_last = (
+			index == len(doc.entries) - 1
+		)
+
+		if is_last:
+			qty = round(
+				measured_actual
+				- allocated_so_far,
+				4,
+			)
+
+		else:
+			qty = round(
+				(
+					flt(
+						row.calculated_powder_consumption
+					)
+					/ basis_total
+				)
+				* measured_actual,
+				4,
+			)
+
+			allocated_so_far += qty
+
+		row.actual_powder_consumption = qty
+
+	round_consumption.distributed_qty = round(
+		sum(
+			flt(row.actual_powder_consumption)
+			for row in doc.entries
+		),
+		4,
+	)
+
+	# Exact-total safety check.
+	if round(
+		flt(round_consumption.distributed_qty),
+		4,
+	) != round(measured_actual, 4):
+		frappe.throw(
+			"RAL distribution failed to reconcile with the "
+			"measured consumption.",
+			title="RAL Distribution Error",
+		)
+
+	# === JAMIC ONE RAL PER ROUND END ===
+
+
+	round_no = int(
+		doc.current_round or 1
+	)
+
+	existing_rounds = {
+		int(r.round_no or 0)
+		for r in doc.round_history
+	}
+
+	if round_no in existing_rounds:
+		frappe.throw(
+			"Round {0} has already been captured.".format(
+				round_no
+			)
+		)
+
+	captured_on = frappe.utils.now_datetime()
+	captured_by = frappe.session.user
+
+	total_pieces = sum(
+		flt(row.pieces)
+		for row in doc.entries
+	)
+
+	total_actual_powder = round(
+		sum(
+			flt(row.actual_powder_consumption)
+			for row in doc.entries
+		),
+		4,
+	)
+
+	ral_items = {
+		row.powder_item
+		for row in doc.entries
+		if row.powder_item
+	}
+
+	# Freeze every batch exactly as calculated in this round.
+	for source in doc.entries:
+		target = doc.append(
+			"round_batches",
+			{
+				"round_no": round_no,
+			},
+		)
+
+		_copy_common_round_fields(
+			source,
+			target,
+		)
+
+	# Freeze every per-RAL measured total and its distributed quantity.
+	for source in doc.actual_consumption:
+		target = doc.append(
+			"round_consumptions",
+			{
+				"round_no": round_no,
+			},
+		)
+
+		_copy_common_round_fields(
+			source,
+			target,
+		)
+
+	doc.append(
+		"round_history",
+		{
+			"round_no": round_no,
+			"captured_on": captured_on,
+			"captured_by": captured_by,
+			"note": doc.round_note,
+			"batch_count": len(doc.entries),
+			"total_pieces": total_pieces,
+			"ral_count": len(ral_items),
+			"total_actual_powder": total_actual_powder,
+		},
+	)
+
+	# Working area is now ready for the next production round.
+	doc.set(
+		"entries",
+		[],
+	)
+
+	doc.set(
+		"actual_consumption",
+		[],
+	)
+
+	doc.current_round = round_no + 1
+	doc.round_note = None
+
+	doc.save(
+		ignore_permissions=True,
+	)
+
+	return {
+		"saved_round": round_no,
+		"next_round": round_no + 1,
+		"batch_count": len(
+			[
+				r
+				for r in doc.round_batches
+				if int(r.round_no or 0) == round_no
+			]
+		),
+		"total_pieces": total_pieces,
+		"total_actual_powder": total_actual_powder,
+	}
+
+
+def _materialize_saved_rounds_for_submit(doc):
+	"""Rebuild final Powder Coat rows from frozen round snapshots.
+
+	This runs only for the new round-based workflow. Existing historical
+	Powder Coat Logs that have no round history retain their original
+	behaviour unchanged.
+	"""
+	# Historical Powder Coat Logs created before round tracking retain
+	# their original behaviour. New documents are explicitly flagged
+	# round_workflow_enabled during before_insert.
+	if not int(getattr(doc, "round_workflow_enabled", 0) or 0):
+		return
+
+	if not doc.round_history:
+		frappe.throw(
+			"Save at least one capture round before submitting this Powder Coat Log. "
+			"Enter the round batches and RAL actual consumption, then click Save This Round.",
+			title="No Saved Capture Rounds",
+		)
+
+	if doc.entries or doc.actual_consumption:
+		frappe.throw(
+			"The current capture round has not been frozen yet. "
+			"Click Save This Round before submitting the Powder Coat Log.",
+			title="Save Current Round",
+		)
+
+	if not doc.round_batches:
+		frappe.throw(
+			"No saved Powder Coat rounds were found."
+		)
+
+	doc.set(
+		"entries",
+		[],
+	)
+
+	snapshots = sorted(
+		doc.round_batches,
+		key=lambda row: (
+			int(row.round_no or 0),
+			int(row.idx or 0),
+		),
+	)
+
+	for snapshot in snapshots:
+		row = doc.append(
+			"entries",
+			{},
+		)
+
+		_copy_common_round_fields(
+			snapshot,
+			row,
+		)
+
+		row.capture_round = snapshot.round_no
+		row.round_snapshot_ref = snapshot.name
+
+	# Build an aggregate final display of the measured RAL totals.
+	# This does NOT redistribute anything. Each batch already carries the
+	# frozen distributed actual quantity from its own capture round.
+	consumption_totals = {}
+
+	for snapshot in doc.round_consumptions:
+		if not snapshot.item:
+			continue
+
+		data = consumption_totals.setdefault(
+			snapshot.item,
+			{
+				"actual_total_qty": 0,
+				"distributed_qty": 0,
+			},
+		)
+
+		data["actual_total_qty"] += flt(
+			snapshot.actual_total_qty
+		)
+
+		data["distributed_qty"] += flt(
+			snapshot.distributed_qty
+		)
+
+	doc.set(
+		"actual_consumption",
+		[],
+	)
+
+	for item in sorted(
+		consumption_totals
+	):
+		values = consumption_totals[item]
+
+		doc.append(
+			"actual_consumption",
+			{
+				"item": item,
+				"actual_total_qty": round(
+					values["actual_total_qty"],
+					4,
+				),
+				"distributed_qty": round(
+					values["distributed_qty"],
+					4,
+				),
+			},
+		)
+
+
+@frappe.whitelist()
+def get_capture_round_details(docname, round_no):
+	"""Return one saved round for future audit/retrieval."""
+	doc = frappe.get_doc(
+		"Powder Coat Log",
+		docname,
+	)
+
+	doc.check_permission("read")
+
+	round_no = int(
+		round_no
+	)
+
+	summary = next(
+		(
+			r
+			for r in doc.round_history
+			if int(r.round_no or 0) == round_no
+		),
+		None,
+	)
+
+	if not summary:
+		frappe.throw(
+			"Round {0} was not found.".format(
+				round_no
+			)
+		)
+
+	batches = []
+
+	for row in doc.round_batches:
+		if int(row.round_no or 0) != round_no:
+			continue
+
+		batches.append(
+			{
+				"item": row.item,
+				"cut_length": row.cut_length,
+				"pieces": row.pieces,
+				"powder_item": row.powder_item,
+				"catalogue_weight": row.catalogue_weight,
+				"calculated_powder_consumption":
+					row.calculated_powder_consumption,
+				"actual_powder_consumption":
+					row.actual_powder_consumption,
+				"stock_entry": row.stock_entry,
+				"remarks": row.remarks,
+			}
+		)
+
+	consumptions = []
+
+	for row in doc.round_consumptions:
+		if int(row.round_no or 0) != round_no:
+			continue
+
+		consumptions.append(
+			{
+				"item": row.item,
+				"actual_total_qty":
+					row.actual_total_qty,
+				"distributed_qty":
+					row.distributed_qty,
+			}
+		)
+
+	return {
+		"summary": {
+			"round_no": summary.round_no,
+			"captured_on": summary.captured_on,
+			"captured_by": summary.captured_by,
+			"note": summary.note,
+			"batch_count": summary.batch_count,
+			"total_pieces": summary.total_pieces,
+			"ral_count": summary.ral_count,
+			"total_actual_powder":
+				summary.total_actual_powder,
+		},
+		"batches": batches,
+		"consumptions": consumptions,
+	}
+
+# === JAMIC POWDER ROUND CAPTURE END ===
+
+@frappe.whitelist()
+def query_pc_items(doctype, txt, searchfield, start, page_len, filters):
+	"""Link-query for the Powder Coat Log batch row's P/C Item field.
+
+	Powder coating produces Powder Coated (P/C) goods only, so Mill Finish
+	(M/F) items are deliberately excluded from this picker.
+	"""
+	import re
+
+	is_powder_coated = re.compile(
+		r"(?<![A-Za-z0-9])P/C(?![A-Za-z0-9])",
+		flags=re.IGNORECASE,
+	)
+
+	rows = frappe.get_all(
+		"Item",
+		filters=[
+			["Item", "disabled", "=", 0],
+			["Item", "is_stock_item", "=", 1],
+			["Item", "name", "like", "%{0}%".format(txt or "")],
+		],
+		pluck="name",
+		order_by="name asc",
+		limit_page_length=5000,
+	)
+
+	names = [name for name in rows if is_powder_coated.search(name or "")]
+	start = int(start or 0)
+	page_len = int(page_len or 20)
+	return [[name] for name in names[start : start + page_len]]

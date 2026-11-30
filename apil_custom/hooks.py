@@ -90,8 +90,7 @@ fixtures = [
 ]
 # Extrusion Log, Extrusion Log Billet Charge, Shift Production Log,
 # Shift Production Log Entry, Shift Production Log Stock Entry,
-# Powder Coat Log, Powder Coat Shift Production Log,
-# Powder Coat Shift Production Log Entry, APIL Settings and Customer
+# Powder Coat Log, APIL Settings and Customer
 # Discount Price are NOT fixtures - they are native app doctypes (custom=0)
 # with their own json + controller files under
 # weight_based_sales_pricing/doctype/. The Extrusion/Shift ones were
@@ -144,13 +143,22 @@ fixtures = [
 
 # include js in doctype views
 doctype_js = {
-	"Quotation": "public/js/weight_pricing.js",
-	"Sales Order": "public/js/weight_pricing.js",
-	"Sales Invoice": "public/js/weight_pricing.js",
+	"Quotation": [
+		"public/js/weight_pricing.js",
+		"public/js/customer_price_list.js",
+	],
+	"Sales Order": [
+		"public/js/weight_pricing.js",
+		"public/js/customer_price_list.js",
+	],
+	"Sales Invoice": [
+		"public/js/weight_pricing.js",
+		"public/js/customer_price_list.js",
+	],
 	"Extrusion Log": "public/js/extrusion_log.js",
+	"Stock Entry": "public/js/stock_entry_list.js",
 	"Shift Production Log": "public/js/shift_production_log.js",
 	"Powder Coat Log": "public/js/powder_coat_log.js",
-	"Powder Coat Shift Production Log": "public/js/powder_coat_shift_production_log.js",
 }
 doctype_list_js = {
 	"Extrusion Log": "public/js/extrusion_log_list.js",
@@ -273,16 +281,11 @@ doc_events = {
 		"before_cancel": "apil_custom.shift_production_log.before_cancel",
 	},
 	"Powder Coat Log": {
+		"before_insert": "apil_custom.powder_coat_log.enable_round_workflow_on_insert",
 		"validate": "apil_custom.powder_coat_log.before_save",
 		"before_submit": "apil_custom.powder_coat_log.before_submit",
 		"on_submit": "apil_custom.powder_coat_log.on_submit",
 		"before_cancel": "apil_custom.powder_coat_log.before_cancel",
-	},
-	"Powder Coat Shift Production Log": {
-		"validate": "apil_custom.powder_coat_shift_production_log.before_save",
-		"before_submit": "apil_custom.powder_coat_shift_production_log.before_submit",
-		"on_submit": "apil_custom.powder_coat_shift_production_log.on_submit",
-		"before_cancel": "apil_custom.powder_coat_shift_production_log.before_cancel",
 	},
 	"Stock Ledger Entry": {
 		"validate": "apil_custom.overrides.stock_ledger.set_qty_in_pcs",
@@ -390,4 +393,301 @@ doc_events = {
 # ------------
 # List of apps whose translatable strings should be excluded from this app's translations.
 # ignore_translatable_strings_from = []
+
+
+
+# ============================================================
+# Customer GPS Location Protection
+# ============================================================
+
+doc_events = globals().get("doc_events", {})
+
+doc_events.setdefault("Customer", {})
+doc_events["Customer"]["validate"] = (
+    "apil_custom.customer_protection.customer."
+    "prevent_gps_location_change"
+)
+
+
+# ============================================================
+# Crystal - Bulk Payment Unreconciliation
+# ============================================================
+
+doctype_list_js = globals().get("doctype_list_js", {})
+
+doctype_list_js["Payment Entry"] = (
+    "public/js/payment_entry_bulk_unreconcile.js"
+)
+
+# === JAMIC POWDER EXACT CAPITALIZATION HOOK START ===
+
+_powder_cap_submit = (
+    "apil_custom.overrides.stock_entry."
+    "apply_powder_coat_capitalization"
+)
+
+_powder_cap_cancel = (
+    "apil_custom.overrides.stock_entry."
+    "cancel_powder_coat_capitalization"
+)
+
+if "doc_events" not in globals():
+    doc_events = {}
+
+if "Stock Entry" not in doc_events:
+    doc_events["Stock Entry"] = {}
+
+_stock_entry_events = doc_events[
+    "Stock Entry"
+]
+
+if not isinstance(
+    _stock_entry_events,
+    dict,
+):
+    raise RuntimeError(
+        "Unexpected Stock Entry doc_events structure."
+    )
+
+
+def _jamic_add_stock_event(
+    event,
+    hook,
+):
+    existing = _stock_entry_events.get(
+        event
+    )
+
+    if not existing:
+        _stock_entry_events[event] = hook
+        return
+
+    if isinstance(existing, str):
+        if existing != hook:
+            _stock_entry_events[event] = [
+                existing,
+                hook,
+            ]
+        return
+
+    if isinstance(
+        existing,
+        (list, tuple),
+    ):
+        if hook not in existing:
+            _stock_entry_events[event] = (
+                list(existing)
+                + [hook]
+            )
+        return
+
+    raise RuntimeError(
+        "Unexpected Stock Entry "
+        f"{event} hook structure."
+    )
+
+
+import frappe
+
+if getattr(frappe.local, "site", None) in {
+    "alu.localhost",
+    "erp.aluproductindustries.com",
+}:
+    _jamic_add_stock_event(
+        "on_submit",
+        _powder_cap_submit,
+    )
+
+    _jamic_add_stock_event(
+        "before_cancel",
+        _powder_cap_cancel,
+    )
+
+
+# === JAMIC POWDER EXACT CAPITALIZATION HOOK END ===
+
+
+# APIL_CATALOGUE_WEIGHT_CUSTOMER_V1
+_apil_customer_events = doc_events.setdefault("Customer", {})
+for _apil_event in ("before_validate", "validate"):
+    _apil_handlers = _apil_customer_events.get(_apil_event, [])
+    if isinstance(_apil_handlers, str):
+        _apil_handlers = [_apil_handlers]
+    else:
+        _apil_handlers = list(_apil_handlers)
+    _apil_handler = "apil_custom.catalogue_weight_customer_rule.enforce"
+    if _apil_handler not in _apil_handlers:
+        _apil_handlers.append(_apil_handler)
+    _apil_customer_events[_apil_event] = _apil_handlers
+
+
+# APIL_POWDER_LINK_LIFECYCLE_V1
+_apil_powder_events = doc_events.setdefault("Powder Coat Log", {})
+_apil_old_cancel = "apil_custom.powder_coat_log.before_cancel"
+_apil_new_cancel = "apil_custom.powder_link_lifecycle.before_cancel_log"
+_apil_cancel_handlers = _apil_powder_events.get("before_cancel", [])
+if isinstance(_apil_cancel_handlers, str):
+    _apil_cancel_handlers = [_apil_cancel_handlers]
+else:
+    _apil_cancel_handlers = list(_apil_cancel_handlers)
+
+if _apil_old_cancel not in _apil_cancel_handlers:
+    raise RuntimeError("Expected Powder Coat cancellation hook not found.")
+
+_apil_powder_events["before_cancel"] = [
+    _apil_new_cancel if handler == _apil_old_cancel else handler
+    for handler in _apil_cancel_handlers
+]
+
+
+def _apil_add_powder_lifecycle_hook(doctype, event, handler):
+    events = doc_events.setdefault(doctype, {})
+    existing = events.get(event, [])
+    if isinstance(existing, str):
+        existing = [existing]
+    else:
+        existing = list(existing)
+    if handler not in existing:
+        # Check the parent log before existing capitalization hooks run.
+        events[event] = [handler] + existing
+
+
+_apil_add_powder_lifecycle_hook(
+    "Stock Entry", "before_cancel",
+    "apil_custom.powder_link_lifecycle.prepare_stock_entry",
+)
+_apil_add_powder_lifecycle_hook(
+    "Stock Entry", "on_trash",
+    "apil_custom.powder_link_lifecycle.prepare_stock_entry",
+)
+_apil_add_powder_lifecycle_hook(
+    "Powder Coat Log", "on_trash",
+    "apil_custom.powder_link_lifecycle.before_delete_log",
+)
+
+
+# APIL_EXTRUSION_SCRAP_REQUIRED_V1
+_apil_scrap_events = doc_events.setdefault("Extrusion Log", {})
+for _apil_scrap_event in ("before_validate", "validate", "before_submit"):
+    _apil_scrap_handlers = _apil_scrap_events.get(_apil_scrap_event, [])
+    if isinstance(_apil_scrap_handlers, str):
+        _apil_scrap_handlers = [_apil_scrap_handlers]
+    else:
+        _apil_scrap_handlers = list(_apil_scrap_handlers)
+    _apil_scrap_handler = "apil_custom.extrusion_scrap_required.enforce"
+    if _apil_scrap_handler not in _apil_scrap_handlers:
+        _apil_scrap_handlers.insert(0, _apil_scrap_handler)
+    _apil_scrap_events[_apil_scrap_event] = _apil_scrap_handlers
+
+
+# APIL_EXTRUSION_MF_ONLY_V1
+# Restrict ALU Extrusion Log submissions to M/F finished goods.
+_apil_mf_events = doc_events.setdefault("Extrusion Log", {})
+_apil_mf_handlers = _apil_mf_events.get("before_submit", [])
+
+if isinstance(_apil_mf_handlers, str):
+    _apil_mf_handlers = [_apil_mf_handlers]
+else:
+    _apil_mf_handlers = list(_apil_mf_handlers)
+
+_apil_mf_handler = (
+    "apil_custom.extrusion_item_validation.validate_extrusion_items"
+)
+
+if _apil_mf_handler not in _apil_mf_handlers:
+    _apil_mf_handlers.insert(0, _apil_mf_handler)
+
+_apil_mf_events["before_submit"] = _apil_mf_handlers
+
+
+# ALU EXTRUSION LIFECYCLE HOOKS
+
+doc_events["Extrusion Log"]["before_cancel"] = (
+    "apil_custom.extrusion_link_lifecycle.before_cancel_log"
+)
+
+doc_events["Extrusion Log"]["on_trash"] = (
+    "apil_custom.extrusion_link_lifecycle.before_delete_log"
+)
+
+for _event in ("before_cancel", "on_trash"):
+    _handlers = doc_events.setdefault(
+        "Stock Entry", {}
+    ).setdefault(_event, [])
+
+    if isinstance(_handlers, str):
+        _handlers = [_handlers]
+    else:
+        _handlers = list(_handlers)
+
+    _handler = (
+        "apil_custom.extrusion_link_lifecycle.prepare_stock_entry"
+    )
+
+    if _handler not in _handlers:
+        _handlers.append(_handler)
+
+    doc_events["Stock Entry"][_event] = _handlers
+
+
+# APIL_POWDER_CAPITALIZATION_CANCEL_ORDER_V3
+_apil_cap_handler = (
+    "apil_custom.overrides.stock_entry."
+    "cancel_powder_coat_capitalization"
+)
+
+_apil_cap_events = doc_events.setdefault("Stock Entry", {})
+
+_apil_before = _apil_cap_events.get("before_cancel", [])
+if isinstance(_apil_before, str):
+    _apil_before = [_apil_before]
+else:
+    _apil_before = list(_apil_before)
+
+_apil_cap_events["before_cancel"] = [
+    h for h in _apil_before if h != _apil_cap_handler
+]
+
+_apil_after = _apil_cap_events.get("on_cancel", [])
+if isinstance(_apil_after, str):
+    _apil_after = [_apil_after]
+else:
+    _apil_after = list(_apil_after)
+
+if _apil_cap_handler not in _apil_after:
+    _apil_after.append(_apil_cap_handler)
+
+_apil_cap_events["on_cancel"] = _apil_after
+
+# Avoid ERPNext's repeated Cost of Goods Sold Account in Items Table alert
+# on auto-created Manufacture Stock Entries.
+_difference_account_handler = (
+    "apil_custom.overrides.stock_entry.normalize_difference_accounts"
+)
+_difference_account_events = doc_events.setdefault("Stock Entry", {})
+_difference_account_before = _difference_account_events.get("before_validate", [])
+if isinstance(_difference_account_before, str):
+    _difference_account_before = [_difference_account_before]
+else:
+    _difference_account_before = list(_difference_account_before)
+if _difference_account_handler not in _difference_account_before:
+    _difference_account_before.append(_difference_account_handler)
+_difference_account_events["before_validate"] = _difference_account_before
+
+
+# APIL_CUSTOMER_PRICE_LIST_BY_CURRENCY_V1
+_apil_currency_price_list_handler = (
+    "apil_custom.customer_price_list.set_selling_price_list"
+)
+
+for _apil_sales_doctype in ("Quotation", "Sales Order", "Sales Invoice"):
+    _apil_sales_events = doc_events.setdefault(_apil_sales_doctype, {})
+    _apil_sales_before = _apil_sales_events.get("before_validate", [])
+    if isinstance(_apil_sales_before, str):
+        _apil_sales_before = [_apil_sales_before]
+    else:
+        _apil_sales_before = list(_apil_sales_before)
+    if _apil_currency_price_list_handler not in _apil_sales_before:
+        _apil_sales_before.append(_apil_currency_price_list_handler)
+    _apil_sales_events["before_validate"] = _apil_sales_before
 

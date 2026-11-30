@@ -13,9 +13,13 @@
 
 frappe.ui.form.on("Extrusion Log", {
 	refresh: function (frm) {
+		frm.ignore_doctypes_on_cancel_all = Array.from(new Set([...(frm.ignore_doctypes_on_cancel_all || []), "Stock Entry"]));
 		show_stock_indicator(frm);
+		set_sec_no_query(frm);
 		set_cut_length_queries(frm);
 		add_stock_entry_connection(frm);
+		install_grid_totals(frm, "fg_items", ["total_input", "ok_pcs", "output", "scrap_qty", "rec_percent"]);
+		install_grid_totals(frm, "billet_charges", ["billet_length", "billet_pcs", "billet_weight"]);
 	},
 	source_warehouse: function (frm) {
 		(frm.doc.fg_items || []).forEach(function (row) {
@@ -26,6 +30,7 @@ frappe.ui.form.on("Extrusion Log", {
 
 frappe.ui.form.on("Extrusion Log FG Item", {
 	fg_items_add: function (frm) {
+		set_sec_no_query(frm);
 		set_cut_length_queries(frm);
 	},
 	sec_no: function (frm, cdt, cdn) {
@@ -65,6 +70,17 @@ frappe.ui.form.on("Extrusion Log Billet Charge", {
 		calc_total_input(frm);
 	},
 });
+
+function set_sec_no_query(frm) {
+	// Extrusion produces Mill Finish profiles only - keep P/C items out of
+	// the Sec No picker entirely rather than rejecting them at submit.
+	const grid = frm.fields_dict.fg_items.grid;
+	grid.get_field("sec_no").get_query = function () {
+		return {
+			query: "apil_custom.extrusion_log.query_extrusion_fg_items",
+		};
+	};
+}
 
 function set_cut_length_queries(frm) {
 	// Only offer UOMs actually set up as alternates on that row's item (its
@@ -143,26 +159,41 @@ function calc_output_per_hr(frm, cdt, cdn) {
 }
 
 function add_stock_entry_connection(frm) {
-	// Frappe's built-in "Connections" panel only shows reverse references -
-	// doctypes that have a field pointing AT this document. That doesn't
-	// apply here: it's this document's own child table (fg_items.stock_entry)
-	// that points OUT to Stock Entry, so there's nothing for the automatic
-	// Connections scan to find. This button is the practical substitute:
-	// a document-level (not buried per-row) shortcut to a Stock Entry list
-	// correctly filtered to exactly the entries this document created.
-	const stock_entries = (frm.doc.fg_items || [])
+	// Show all Stock Entries linked to this Extrusion Log (including cancelled),
+	// using the back-link field so traceability remains even if child row
+	// stock_entry references were cleared during cancellation.
+	if (!frm.doc.name || frm.is_new()) return;
+
+	const from_rows = (frm.doc.fg_items || [])
 		.map(function (row) { return row.stock_entry; })
 		.filter(Boolean);
 
-	if (!stock_entries.length) return;
+	function add_button(names) {
+		if (!names.length) return;
+		frm.add_custom_button(
+			__("Stock Entry ({0})", [names.length]),
+			function () {
+				frappe.set_route("List", "Stock Entry", { name: ["in", names] });
+			},
+			__("View")
+		);
+	}
 
-	frm.add_custom_button(
-		__("Stock Entry ({0})", [stock_entries.length]),
-		function () {
-			frappe.set_route("List", "Stock Entry", { name: ["in", stock_entries] });
-		},
-		__("View")
-	);
+	// Crystal has no Stock Entry back-link field. Querying it there throws
+	// and prevents even the row-level links from being shown.
+	if (!frappe.meta.get_docfield("Stock Entry", "custom_extrusion_log")) {
+		add_button(Array.from(new Set(from_rows)));
+		return;
+	}
+
+	frappe.db.get_list("Stock Entry", {
+		filters: { custom_extrusion_log: frm.doc.name },
+		fields: ["name"],
+		limit: 0,
+	}).then(function (rows) {
+		const names = Array.from(new Set(from_rows.concat((rows || []).map(function (r) { return r.name; }))));
+		add_button(names);
+	});
 }
 
 function show_stock_indicator(frm) {
@@ -196,4 +227,77 @@ function show_stock_indicator(frm) {
 	});
 
 	frm.dashboard.set_headline_alert(lines.join("<br>"), any_short ? "red" : "green");
+}
+
+// ---------------------------------------------------------------------------
+// Grid totals (Extrusion Log FG Items and the Stock Entries it creates)
+// ---------------------------------------------------------------------------
+
+function sum_grid_fields(frm, fieldname, fields) {
+	const totals = {};
+	fields.forEach(function (f) { totals[f] = 0; });
+	(frm.doc[fieldname] || []).forEach(function (row) {
+		fields.forEach(function (f) { totals[f] += flt(row[f]); });
+	});
+	return totals;
+}
+
+function install_grid_totals(frm, fieldname, fields) {
+	const grid = frm.fields_dict[fieldname] && frm.fields_dict[fieldname].grid;
+	if (!grid || grid._custom_totals_installed) return;
+	grid._custom_totals_installed = true;
+
+	const original_refresh = grid.refresh;
+	grid.refresh = function () {
+		const result = original_refresh.apply(this, arguments);
+		setTimeout(function () { render_grid_totals(frm, grid, fieldname, fields); }, 0);
+		return result;
+	};
+	render_grid_totals(frm, grid, fieldname, fields);
+}
+
+function render_grid_totals(frm, grid, fieldname, fields) {
+	const $body = $(grid.wrapper).find(".grid-body").first();
+	if (!$body.length) return;
+	$body.find(".custom-grid-totals-row").remove();
+
+	const totals = sum_grid_fields(frm, fieldname, fields);
+	// Recovery % has to be weighted by input, not added up row by row.
+	if (fields.indexOf("rec_percent") !== -1) {
+		totals.rec_percent = totals.total_input ? (totals.output / totals.total_input) * 100 : 0;
+	}
+
+	// Clone an existing real row so the totals line reuses Frappe's exact
+	// column classes/widths and stays aligned with the data rows above it.
+	const $template = $body.find(".rows .grid-row").first();
+	if (!$template.length) return;
+	const $row = $template.clone();
+	$row.removeAttr("data-name data-idx");
+	$row.removeClass("selected");
+	$row.addClass("custom-grid-totals-row");
+	$row.css({ "pointer-events": "none", "font-weight": "600" });
+	$row.find(".data-row").first().css({
+		"background-color": "#f5f7fa",
+		"border-top": "1px solid #d1d8dd",
+	});
+
+	$row.find(".data-row .col").each(function () {
+		const $col = $(this);
+		const fieldname = $col.attr("data-fieldname");
+		$col.empty();
+		if ($col.hasClass("row-index")) {
+			$col.html("<span>" + __("Total") + "</span>");
+			return;
+		}
+		if (!Object.prototype.hasOwnProperty.call(totals, fieldname)) return;
+		const df = grid.fields_map[fieldname] || {};
+		const precision = df.precision || (df.fieldtype === "Int" ? 0 : 2);
+		// format_number(v, format, decimals) - the 2nd arg must be a format
+		// string/null, not the precision (passing a number throws in v15).
+		let text = format_number(flt(totals[fieldname], precision), null, precision);
+		if (df.fieldtype === "Percent") text += "%";
+		$col.addClass("text-right").text(text);
+	});
+
+	$body.append($row);
 }

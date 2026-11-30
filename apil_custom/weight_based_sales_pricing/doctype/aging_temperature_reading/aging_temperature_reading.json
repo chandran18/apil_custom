@@ -1,0 +1,77 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "reading_time",
+  "zone_1",
+  "zone_2",
+  "zone_3",
+  "zone_4",
+  "entered_at",
+  "entered_by",
+  "remarks"
+ ],
+ "fields": [
+  {
+   "fieldname": "reading_time",
+   "fieldtype": "Time",
+   "in_list_view": 1,
+   "label": "Time",
+   "reqd": 1
+  },
+  {
+   "fieldname": "zone_1",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Zone 1"
+  },
+  {
+   "fieldname": "zone_2",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Zone 2"
+  },
+  {
+   "fieldname": "zone_3",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Zone 3"
+  },
+  {
+   "fieldname": "zone_4",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Zone 4"
+  },
+  {
+   "fieldname": "entered_at",
+   "fieldtype": "Datetime",
+   "label": "Entered At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "entered_by",
+   "fieldtype": "Link",
+   "label": "Entered By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "remarks",
+   "fieldtype": "Small Text",
+   "label": "Remarks"
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "istable": 1,
+ "links": [],
+ "module": "Weight Based Sales Pricing",
+ "name": "Aging Temperature Reading",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

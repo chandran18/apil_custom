@@ -1,0 +1,55 @@
+{
+  "doctype": "DocType",
+  "name": "Aging Pending Item",
+  "module": "Weight Based Sales Pricing",
+  "custom": 0,
+  "istable": 1,
+  "editable_grid": 1,
+  "engine": "InnoDB",
+  "field_order": [
+    "item",
+    "cut_length",
+    "pending_pieces",
+    "aged_pieces"
+  ],
+  "fields": [
+    {
+      "fieldname": "item",
+      "fieldtype": "Link",
+      "options": "Item",
+      "label": "Item",
+      "read_only": 1,
+      "reqd": 1,
+      "in_list_view": 1,
+      "columns": 4
+    },
+    {
+      "fieldname": "cut_length",
+      "fieldtype": "Link",
+      "options": "UOM",
+      "label": "Length",
+      "read_only": 1,
+      "in_list_view": 1,
+      "columns": 2
+    },
+    {
+      "fieldname": "pending_pieces",
+      "fieldtype": "Int",
+      "label": "Pending Pieces",
+      "read_only": 1,
+      "in_list_view": 1,
+      "columns": 3
+    },
+    {
+      "fieldname": "aged_pieces",
+      "fieldtype": "Int",
+      "label": "Aged This Round",
+      "default": "0",
+      "non_negative": 1,
+      "in_list_view": 1,
+      "columns": 3
+    }
+  ],
+  "permissions": [],
+  "modified": "2026-11-02 19:34:51.188408"
+}

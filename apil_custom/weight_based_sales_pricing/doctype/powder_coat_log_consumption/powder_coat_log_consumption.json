@@ -16,17 +16,24 @@
    "fieldname": "item",
    "fieldtype": "Link",
    "in_list_view": 1,
-   "label": "Powder/Paint Item",
+   "label": "RAL / Powder Item",
    "options": "Item",
-   "reqd": 1
+   "reqd": 1,
+   "read_only": 0,
+   "columns": 4,
+   "hidden": 0
   },
   {
    "description": "The actual/measured total powder consumed for this colour across the whole document (e.g. weighed at the end of the shift) - enter it here instead of editing each Batch row's own Actual Powder Consumption by hand. It is divided across every Batch row using this colour in proportion to each row's Catalogue Weight x Pieces, and that per-row share overrides the row's own Actual Powder Consumption.",
    "fieldname": "actual_total_qty",
    "fieldtype": "Float",
    "in_list_view": 1,
-   "label": "Actual Total Consumption (Kg)",
-   "reqd": 1
+   "label": "Actual RAL Consumption (Kg)",
+   "reqd": 1,
+   "read_only": 0,
+   "hidden": 0,
+   "columns": 4,
+   "precision": "4"
   },
   {
    "fieldname": "column_break_1",
@@ -38,7 +45,11 @@
    "fieldtype": "Float",
    "in_list_view": 1,
    "label": "Distributed Qty (Kg)",
-   "read_only": 1
+   "read_only": 1,
+   "hidden": 0,
+   "columns": 4,
+   "precision": "4",
+   "reqd": 0
   }
  ],
  "grid_page_length": 50,

@@ -119,6 +119,16 @@ def before_submit(doc, method=None):
 				row.idx, row.sec_no
 			))
 
+		expected_scrap = flt(row.total_input) - flt(row.output)
+		if flt(row.scrap_qty) > expected_scrap + 0.0001:
+			frappe.throw(
+				"FG row {0} ({1}): Scrap (Kg) of {2} cannot exceed Total Input - Output ({3} kg). "
+				"Correct the Scrap (Kg) value before submitting.".format(
+					row.idx, row.sec_no, row.scrap_qty, expected_scrap
+				),
+				title="Invalid Scrap Quantity",
+			)
+
 		if row.bom not in bom_cache:
 			bom_cache[row.bom] = frappe.get_doc("BOM", row.bom).items[0].item_code
 		rm_item = bom_cache[row.bom]
@@ -367,3 +377,36 @@ def query_item_uoms(doctype, txt, searchfield, start, page_len, filters):
 		""",
 		{"item_code": item_code, "txt": "%{0}%".format(txt or ""), "start": start, "page_len": page_len},
 	)
+
+@frappe.whitelist()
+def query_extrusion_fg_items(doctype, txt, searchfield, start, page_len, filters):
+	"""Link-query for the Extrusion Log FG row's Sec No (Item) field.
+
+	Only Mill Finish (M/F) items can be extruded. Powder Coated (P/C) items
+	are deliberately left out of this picker so an operator cannot select
+	one from the dropdown. Mirrors validate_extrusion_items(), which
+	enforces the same rule server-side at submit.
+	"""
+	import re
+
+	is_mill_finish = re.compile(
+		r"(?<![A-Za-z0-9])M/F(?![A-Za-z0-9])",
+		flags=re.IGNORECASE,
+	)
+
+	rows = frappe.get_all(
+		"Item",
+		filters=[
+			["Item", "disabled", "=", 0],
+			["Item", "is_stock_item", "=", 1],
+			["Item", "name", "like", "%{0}%".format(txt or "")],
+		],
+		pluck="name",
+		order_by="name asc",
+		limit_page_length=5000,
+	)
+
+	names = [name for name in rows if is_mill_finish.search(name or "")]
+	start = int(start or 0)
+	page_len = int(page_len or 20)
+	return [[name] for name in names[start : start + page_len]]

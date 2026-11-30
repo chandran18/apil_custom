@@ -1,0 +1,18 @@
+{
+ "add_total_row": 0,
+ "columns": [],
+ "disable_prepared_report": 0,
+ "doctype": "Report",
+ "is_standard": "Yes",
+ "module": "Weight Based Sales Pricing",
+ "name": "Aging Control Report",
+ "ref_doctype": "Aging Log",
+ "report_name": "Aging Control Report",
+ "report_type": "Script Report",
+ "roles": [
+  {"role": "Manufacturing Manager"},
+  {"role": "Manufacturing User"},
+  {"role": "Stock Manager"},
+  {"role": "System Manager"}
+ ]
+}

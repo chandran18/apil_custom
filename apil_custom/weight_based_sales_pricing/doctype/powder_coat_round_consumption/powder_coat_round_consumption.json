@@ -1,0 +1,54 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "creation": "2026-10-22 00:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "round_no",
+  "item",
+  "actual_total_qty",
+  "distributed_qty"
+ ],
+ "fields": [
+  {
+   "fieldname": "round_no",
+   "fieldtype": "Int",
+   "label": "Round",
+   "read_only": 1
+  },
+  {
+   "fieldname": "item",
+   "fieldtype": "Link",
+   "label": "Powder/Paint Item",
+   "read_only": 1,
+   "options": "Item"
+  },
+  {
+   "fieldname": "actual_total_qty",
+   "fieldtype": "Float",
+   "label": "Actual Total Consumption (Kg)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "distributed_qty",
+   "fieldtype": "Float",
+   "label": "Distributed Qty (Kg)",
+   "read_only": 1
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-10-22 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Weight Based Sales Pricing",
+ "name": "Powder Coat Round Consumption",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

@@ -1,0 +1,177 @@
+{
+  "actions": [],
+  "allow_rename": 1,
+  "autoname": "format:AGL-{#####}",
+  "creation": "2026-10-28 09:30:00.000000",
+  "doctype": "DocType",
+  "editable_grid": 1,
+  "engine": "InnoDB",
+  "field_order": [
+    "company",
+    "round_date",
+    "status",
+    "pending_section",
+    "items",
+    "total_aged_pieces",
+    "remarks",
+    "baseline_at",
+    "allocations",
+    "extrusion_log",
+    "item",
+    "total_qty_from_extrusion",
+    "machine_capacity",
+    "rounds",
+    "total_round_qty",
+    "variance"
+  ],
+  "fields": [
+    {
+      "fieldname": "company",
+      "fieldtype": "Link",
+      "options": "Company",
+      "label": "Company",
+      "default": "Alu Products Industries Ltd",
+      "reqd": 1
+    },
+    {
+      "fieldname": "round_date",
+      "fieldtype": "Date",
+      "label": "Round Date",
+      "default": "Today",
+      "reqd": 1
+    },
+    {
+      "fieldname": "status",
+      "fieldtype": "Select",
+      "label": "Status",
+      "options": "Draft\nCompleted\nCancelled",
+      "default": "Draft",
+      "read_only": 1,
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "pending_section",
+      "fieldtype": "Section Break",
+      "label": "Pending Items"
+    },
+    {
+      "fieldname": "items",
+      "fieldtype": "Table",
+      "label": "Items",
+      "options": "Aging Pending Item",
+      "reqd": 1
+    },
+    {
+      "fieldname": "total_aged_pieces",
+      "fieldtype": "Int",
+      "label": "Total Pieces This Round",
+      "read_only": 1
+    },
+    {
+      "fieldname": "remarks",
+      "fieldtype": "Small Text",
+      "label": "Remarks"
+    },
+    {
+      "fieldname": "baseline_at",
+      "fieldtype": "Datetime",
+      "label": "Tracking Started At",
+      "read_only": 1,
+      "hidden": 1
+    },
+    {
+      "fieldname": "allocations",
+      "fieldtype": "Table",
+      "label": "Source Allocations",
+      "options": "Aging Log Item",
+      "hidden": 1,
+      "read_only": 1
+    },
+    {
+      "fieldname": "extrusion_log",
+      "fieldtype": "Link",
+      "label": "Extrusion Log",
+      "options": "Extrusion Log",
+      "reqd": 0,
+      "hidden": 1
+    },
+    {
+      "fieldname": "item",
+      "fieldtype": "Link",
+      "label": "Item",
+      "options": "Item",
+      "reqd": 0,
+      "hidden": 1
+    },
+    {
+      "fieldname": "total_qty_from_extrusion",
+      "fieldtype": "Float",
+      "label": "Total Qty from Extrusion",
+      "read_only": 1,
+      "hidden": 1,
+      "reqd": 0
+    },
+    {
+      "fieldname": "machine_capacity",
+      "fieldtype": "Float",
+      "label": "Machine Capacity per Round",
+      "hidden": 1,
+      "reqd": 0
+    },
+    {
+      "fieldname": "rounds",
+      "fieldtype": "Table",
+      "label": "Rounds",
+      "options": "Aging Round",
+      "hidden": 1,
+      "reqd": 0
+    },
+    {
+      "fieldname": "total_round_qty",
+      "fieldtype": "Float",
+      "label": "Total Rounded Qty",
+      "read_only": 1,
+      "hidden": 1,
+      "reqd": 0
+    },
+    {
+      "fieldname": "variance",
+      "fieldtype": "Float",
+      "label": "Variance (Total - Rounded)",
+      "read_only": 1,
+      "hidden": 1,
+      "reqd": 0
+    }
+  ],
+  "index_web_pages_for_search": 1,
+  "is_submittable": 1,
+  "links": [],
+  "modified": "2026-11-02 19:34:51.188519",
+  "modified_by": "Administrator",
+  "module": "Weight Based Sales Pricing",
+  "name": "Aging Log",
+  "naming_rule": "By \"Naming Series\" field",
+  "owner": "Administrator",
+  "permissions": [
+    {
+      "create": 1,
+      "delete": 1,
+      "email": 1,
+      "export": 1,
+      "print": 1,
+      "read": 1,
+      "report": 1,
+      "role": "System Manager",
+      "share": 1,
+      "submit": 1,
+      "write": 1,
+      "cancel": 1,
+      "amend": 1
+    }
+  ],
+  "sort_field": "modified",
+  "sort_order": "DESC",
+  "states": [],
+  "title_field": "",
+  "track_changes": 1
+}

@@ -1,0 +1,403 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "format:BPL-{YYYY}-{#####}",
+ "creation": "2026-09-30 20:30:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "details_tab",
+  "header_section",
+  "cast_no",
+  "stock_entry_type_display",
+  "column_break_header",
+  "date",
+  "bom_info_section",
+  "billet_item",
+  "bom",
+  "process_loss_section",
+  "process_loss_percentage",
+  "column_break_loss",
+  "burning_loss_kg",
+  "items_section",
+  "materials",
+  "totals_section",
+  "total_outgoing_value",
+  "column_break_totals",
+  "total_incoming_value",
+  "value_difference",
+  "other_info_tab",
+  "other_info_section",
+  "shift",
+  "operator",
+  "billet_length_mm",
+  "column_break_other",
+  "company",
+  "metal_input_kg",
+  "total_accounted_output_kg",
+  "recovery_percent",
+  "technical_section",
+  "billet_output_kg",
+  "billet_pcs",
+  "furnace_warehouse",
+  "consumables_warehouse",
+  "billet_target_warehouse",
+  "byproduct_warehouse",
+  "currency",
+  "stock_section",
+  "stock_entry",
+  "view_stock_entry",
+  "view_stock_ledger",
+  "remarks",
+  "amended_from"
+ ],
+ "fields": [
+  {
+   "fieldname": "details_tab",
+   "fieldtype": "Tab Break",
+   "label": "Details"
+  },
+  {
+   "fieldname": "header_section",
+   "fieldtype": "Section Break"
+  },
+  {
+   "description": "Cast / furnace / Tally voucher reference.",
+   "fieldname": "cast_no",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Tally Voucher No"
+  },
+  {
+   "default": "Manufacture",
+   "fieldname": "stock_entry_type_display",
+   "fieldtype": "Data",
+   "label": "Stock Entry Type",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_header",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "Today",
+   "fieldname": "date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Posting Date",
+   "reqd": 1
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "bom_info_section",
+   "fieldtype": "Section Break",
+   "label": "BOM Info"
+  },
+  {
+   "default": "Al-Billets",
+   "fieldname": "billet_item",
+   "fieldtype": "Link",
+   "label": "Billet Item",
+   "options": "Item",
+   "reqd": 1
+  },
+  {
+   "fieldname": "bom",
+   "fieldtype": "Link",
+   "label": "BOM",
+   "options": "BOM",
+   "read_only": 1
+  },
+  {
+   "fieldname": "process_loss_section",
+   "fieldtype": "Section Break",
+   "label": "Process Loss"
+  },
+  {
+   "default": "0",
+   "fieldname": "process_loss_percentage",
+   "fieldtype": "Percent",
+   "label": "% Process Loss",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_loss",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "description": "Calculated process loss. This is not posted as a stock item.",
+   "fieldname": "burning_loss_kg",
+   "fieldtype": "Float",
+   "label": "Process Loss Qty",
+   "read_only": 1
+  },
+  {
+   "fieldname": "items_section",
+   "fieldtype": "Section Break",
+   "label": "Items"
+  },
+  {
+   "description": "Enter the actual quantity for each item. Leave unused rows at 0.",
+   "fieldname": "materials",
+   "fieldtype": "Table",
+   "label": "Items",
+   "options": "Billet Production Material",
+   "reqd": 1
+  },
+  {
+   "fieldname": "totals_section",
+   "fieldtype": "Section Break"
+  },
+  {
+   "default": "0",
+   "fieldname": "total_outgoing_value",
+   "fieldtype": "Currency",
+   "label": "Total Outgoing Value (Consumption)",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_totals",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "fieldname": "total_incoming_value",
+   "fieldtype": "Currency",
+   "label": "Total Incoming Value (Receipt)",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "value_difference",
+   "fieldtype": "Currency",
+   "label": "Total Value Difference (Incoming - Outgoing)",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "other_info_tab",
+   "fieldtype": "Tab Break",
+   "label": "Other Info"
+  },
+  {
+   "fieldname": "other_info_section",
+   "fieldtype": "Section Break",
+   "label": "Production Information"
+  },
+  {
+   "fieldname": "shift",
+   "fieldtype": "Select",
+   "label": "Shift",
+   "options": "A\nB\nC",
+   "reqd": 1
+  },
+  {
+   "fieldname": "operator",
+   "fieldtype": "Data",
+   "label": "Operator"
+  },
+  {
+   "default": "0",
+   "fieldname": "billet_length_mm",
+   "fieldtype": "Float",
+   "label": "Billet / Log Length (mm)"
+  },
+  {
+   "fieldname": "column_break_other",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "metal_input_kg",
+   "fieldtype": "Float",
+   "label": "Metal Input (Kg)",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "total_accounted_output_kg",
+   "fieldtype": "Float",
+   "label": "Accounted Output (Kg)",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "recovery_percent",
+   "fieldtype": "Percent",
+   "label": "Billet Recovery %",
+   "read_only": 1
+  },
+  {
+   "fieldname": "technical_section",
+   "fieldtype": "Section Break",
+   "hidden": 1,
+   "label": "Technical"
+  },
+  {
+   "default": "0",
+   "fieldname": "billet_output_kg",
+   "fieldtype": "Float",
+   "hidden": 1,
+   "label": "Billet Output (Kg)",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "billet_pcs",
+   "fieldtype": "Float",
+   "hidden": 1,
+   "label": "Billet Pcs",
+   "read_only": 1
+  },
+  {
+   "default": "Furnace - Ap",
+   "fieldname": "furnace_warehouse",
+   "fieldtype": "Link",
+   "hidden": 1,
+   "label": "Furnace Warehouse",
+   "options": "Warehouse"
+  },
+  {
+   "default": "Stores - Ap",
+   "fieldname": "consumables_warehouse",
+   "fieldtype": "Link",
+   "hidden": 1,
+   "label": "Consumables Warehouse",
+   "options": "Warehouse"
+  },
+  {
+   "default": "Extrusion Mill Finish - Ap",
+   "fieldname": "billet_target_warehouse",
+   "fieldtype": "Link",
+   "hidden": 1,
+   "label": "Billet Target Warehouse",
+   "options": "Warehouse"
+  },
+  {
+   "default": "Furnace - Ap",
+   "fieldname": "byproduct_warehouse",
+   "fieldtype": "Link",
+   "hidden": 1,
+   "label": "By-product Warehouse",
+   "options": "Warehouse"
+  },
+  {
+   "fetch_from": "company.default_currency",
+   "fieldname": "currency",
+   "fieldtype": "Link",
+   "hidden": 1,
+   "label": "Currency",
+   "options": "Currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "stock_section",
+   "fieldtype": "Section Break",
+   "label": "Stock Posting"
+  },
+  {
+   "fieldname": "stock_entry",
+   "fieldtype": "Link",
+   "label": "Manufacture Stock Entry",
+   "no_copy": 1,
+   "options": "Stock Entry",
+   "read_only": 1
+  },
+  {
+   "depends_on": "eval:doc.stock_entry",
+   "fieldname": "view_stock_entry",
+   "fieldtype": "Button",
+   "label": "View Stock Entry"
+  },
+  {
+   "depends_on": "eval:doc.stock_entry",
+   "fieldname": "view_stock_ledger",
+   "fieldtype": "Button",
+   "label": "View Stock Ledger"
+  },
+  {
+   "fieldname": "remarks",
+   "fieldtype": "Small Text",
+   "label": "Remarks"
+  },
+  {
+   "fieldname": "amended_from",
+   "fieldtype": "Link",
+   "label": "Amended From",
+   "no_copy": 1,
+   "options": "Billet Production Log",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "is_submittable": 1,
+ "links": [],
+ "modified": "2026-09-30 21:30:00.000000",
+ "modified_by": "Administrator",
+ "module": "Weight Based Sales Pricing",
+ "name": "Billet Production Log",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Manufacturing Manager",
+   "share": 1,
+   "submit": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Manufacturing User",
+   "share": 1,
+   "submit": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Stock Manager",
+   "share": 1,
+   "submit": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "submit": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

@@ -9,7 +9,9 @@
 
 frappe.ui.form.on("Powder Coat Log", {
 	refresh: function (frm) {
+		frm.ignore_doctypes_on_cancel_all = Array.from(new Set([...(frm.ignore_doctypes_on_cancel_all || []), "Stock Entry"]));
 		show_stock_indicator(frm);
+		set_pc_item_query(frm);
 		set_cut_length_queries(frm);
 		set_powder_item_query(frm);
 		set_consumption_item_query(frm);
@@ -24,7 +26,11 @@ frappe.ui.form.on("Powder Coat Log", {
 
 frappe.ui.form.on("Powder Coat Log Entry", {
 	entries_add: function (frm) {
+		set_pc_item_query(frm);
 		set_cut_length_queries(frm);
+	},
+
+	entries_remove: function (frm) {
 	},
 	item: function (frm, cdt, cdn) {
 		fetch_row_availability(frm, cdt, cdn);
@@ -65,68 +71,251 @@ frappe.ui.form.on("Powder Coat Log Consumption", {
 });
 
 function calc_all_actual_consumption(frm) {
-	// Client-side preview only - apil_custom.powder_coat_log.before_save is
-	// the source of truth and recomputes this the same way on save. Divides
-	// each colour's actual/measured total consumption across every batch
-	// row using that colour, in proportion to the row's own Catalogue
-	// Weight x Pieces, overriding that row's Actual Powder Consumption. A
-	// colour not on this table is left untouched (each row keeps its own
-	// value).
-	const actual_by_item = {};
-	(frm.doc.actual_consumption || []).forEach(function (c) {
-		if (c.item) actual_by_item[c.item] = flt(c.actual_total_qty);
-	});
-	if (!Object.keys(actual_by_item).length) return;
+	// ONE ROUND = ONE RAL.
+	//
+	// RAL is selected only under Actual Total Consumption.
+	// All current Batch rows automatically inherit that RAL.
+	// Measured Kg is distributed across all current Batch rows using
+	// calculated_powder_consumption as the proportional basis.
+	//
+	// Server save_capture_round() remains the source of truth.
 
-	const basis_by_item = {};
-	(frm.doc.entries || []).forEach(function (row) {
-		if (row.powder_item in actual_by_item) {
-			basis_by_item[row.powder_item] = (basis_by_item[row.powder_item] || 0) +
-				flt(row.catalogue_weight) * flt(row.pieces);
+	const consumptions =
+		(frm.doc.actual_consumption || [])
+			.filter(function (row) {
+				return (
+					row.item ||
+					flt(row.actual_total_qty)
+				);
+			});
+
+	const entries =
+		frm.doc.entries || [];
+
+	// Until exactly one RAL row exists, there is no valid round
+	// distribution to preview.
+	if (consumptions.length !== 1) {
+		(frm.doc.actual_consumption || [])
+			.forEach(function (row) {
+				frappe.model.set_value(
+					row.doctype,
+					row.name,
+					"distributed_qty",
+					0
+				);
+			});
+
+		return;
+	}
+
+	const consumption =
+		consumptions[0];
+
+	const round_ral =
+		consumption.item;
+
+	const measured_actual =
+		flt(
+			consumption.actual_total_qty
+		);
+
+	// Store the round RAL internally against each Batch so the
+	// frozen snapshot and eventual Stock Entry know which Powder
+	// Item was consumed. This field is hidden from the operator.
+	entries.forEach(function (row) {
+		if (
+			round_ral &&
+			row.powder_item !== round_ral
+		) {
+			frappe.model.set_value(
+				row.doctype,
+				row.name,
+				"powder_item",
+				round_ral
+			);
 		}
 	});
 
-	const totals = {};
-	(frm.doc.entries || []).forEach(function (row) {
-		if (!(row.powder_item in actual_by_item)) return;
-		const total_actual = actual_by_item[row.powder_item] || 0;
-		const basis_total = basis_by_item[row.powder_item] || 0;
-		const row_basis = flt(row.catalogue_weight) * flt(row.pieces);
-		const qty = (total_actual && basis_total)
-			? flt((row_basis / basis_total) * total_actual, precision("actual_powder_consumption", row))
-			: 0;
-		frappe.model.set_value(row.doctype, row.name, "actual_powder_consumption", qty);
-		totals[row.powder_item] = (totals[row.powder_item] || 0) + qty;
-	});
+	const basis_total =
+		entries.reduce(
+			function (sum, row) {
+				return (
+					sum +
+					flt(
+						row.calculated_powder_consumption
+					)
+				);
+			},
+			0
+		);
 
-	(frm.doc.actual_consumption || []).forEach(function (c) {
-		if (c.item in totals) {
-			frappe.model.set_value(c.doctype, c.name, "distributed_qty",
-				flt(totals[c.item] || 0, precision("distributed_qty", c)));
+	if (
+		!round_ral ||
+		!measured_actual ||
+		!basis_total ||
+		!entries.length
+	) {
+		frappe.model.set_value(
+			consumption.doctype,
+			consumption.name,
+			"distributed_qty",
+			0
+		);
+
+		return;
+	}
+
+	let allocated_so_far = 0;
+	let distributed_total = 0;
+
+	entries.forEach(
+		function (row, index) {
+			const is_last =
+				index === entries.length - 1;
+
+			let qty = 0;
+
+			if (is_last) {
+				qty = flt(
+					measured_actual -
+						allocated_so_far,
+					4
+				);
+			} else {
+				qty = flt(
+					(
+						flt(
+							row.calculated_powder_consumption
+						)
+						/ basis_total
+					)
+					* measured_actual,
+					4
+				);
+
+				allocated_so_far += qty;
+			}
+
+			distributed_total += qty;
+
+			frappe.model.set_value(
+				row.doctype,
+				row.name,
+				"actual_powder_consumption",
+				qty
+			);
 		}
-	});
+	);
+
+	frappe.model.set_value(
+		consumption.doctype,
+		consumption.name,
+		"distributed_qty",
+		flt(
+			distributed_total,
+			4
+		)
+	);
 }
+
 
 function set_powder_item_query(frm) {
-	// Only offer real powder/paint items (named "RAL ..." in this catalog) -
-	// the generic 'Consumables' item group also holds unrelated furnace
-	// chemicals and filters.
-	frm.fields_dict.entries.grid.get_field("powder_item").get_query = function () {
-		return { query: "apil_custom.powder_coat_log.query_powder_items" };
-	};
+	// Batch RAL is intentionally hidden.
+	// One RAL is selected under Actual Total Consumption and is
+	// automatically assigned internally to every Batch in the round.
+
+	const grid =
+		frm.fields_dict.entries &&
+		frm.fields_dict.entries.grid;
+
+	if (!grid) {
+		return;
+	}
+
+	grid.update_docfield_property(
+		"powder_item",
+		"hidden",
+		1
+	);
+
+	grid.update_docfield_property(
+		"powder_item",
+		"read_only",
+		1
+	);
+
+	grid.update_docfield_property(
+		"powder_item",
+		"reqd",
+		0
+	);
 }
 
+
 function set_consumption_item_query(frm) {
-	// Restrict the colour picker on the Actual Total Consumption table to
-	// only colours already used in the Batches table below - picking any
-	// other colour here is always a mistake (nothing to distribute into,
-	// silently leaves the row at 0).
-	const used_items = Array.from(
-		new Set((frm.doc.entries || []).map(function (row) { return row.powder_item; }).filter(Boolean))
+	// ONE ROUND = ONE RAL.
+	// Operator chooses the RAL here and enters the measured Kg.
+
+	frm.set_query(
+		"item",
+		"actual_consumption",
+		function () {
+			return {
+				query:
+					"apil_custom.powder_coat_log.query_powder_items",
+			};
+		}
 	);
-	frm.fields_dict.actual_consumption.grid.get_field("item").get_query = function () {
-		return { filters: { name: ["in", used_items.length ? used_items : [""]] } };
-	};
+
+	const grid =
+		frm.fields_dict.actual_consumption &&
+		frm.fields_dict.actual_consumption.grid;
+
+	if (!grid) {
+		return;
+	}
+
+	grid.update_docfield_property(
+		"item",
+		"read_only",
+		0
+	);
+
+	grid.update_docfield_property(
+		"actual_total_qty",
+		"read_only",
+		0
+	);
+
+	grid.update_docfield_property(
+		"distributed_qty",
+		"read_only",
+		1
+	);
+
+	const field =
+		grid.get_field("item");
+
+	if (field) {
+		field.get_query =
+			function () {
+				return {
+					query:
+						"apil_custom.powder_coat_log.query_powder_items",
+				};
+			};
+	}
+}
+
+
+function set_pc_item_query(frm) {
+	// Powder Coat Log only coats P/C finished goods - keep M/F items out
+	// of the P/C Item picker entirely.
+	frm.set_query("item", "entries", function () {
+		return {
+			query: "apil_custom.powder_coat_log.query_pc_items",
+		};
+	});
 }
 
 function set_cut_length_queries(frm) {
@@ -232,3 +421,512 @@ function show_stock_indicator(frm) {
 
 	frm.dashboard.set_headline_alert(lines.join("<br>"), any_short ? "red" : "green");
 }
+
+// === JAMIC POWDER ROUND UI START ===
+
+frappe.ui.form.on("Powder Coat Log", {
+	refresh(frm) {
+		frm.ignore_doctypes_on_cancel_all = Array.from(new Set([...(frm.ignore_doctypes_on_cancel_all || []), "Stock Entry"]));
+		setup_powder_round_ui(frm);
+		render_powder_round_totals(frm);
+	},
+
+	save_round(frm) {
+		save_powder_capture_round(frm);
+	},
+
+	before_submit(frm) {
+		if (!cint(frm.doc.round_workflow_enabled || 0)) {
+			return;
+		}
+
+		if (!(frm.doc.round_history || []).length) {
+			frappe.throw(
+				__("Save at least one capture round before submitting.")
+			);
+		}
+
+		if (
+			(frm.doc.entries || []).length ||
+			(frm.doc.actual_consumption || []).length
+		) {
+			frappe.throw(
+				__(
+					"The current round has not been frozen. Click Save This Round before submitting."
+				)
+			);
+		}
+	},
+});
+
+
+frappe.ui.form.on("Powder Coat Capture Round", {
+	view_round(frm, cdt, cdn) {
+		const row = locals[cdt][cdn];
+
+		if (!row || !row.round_no) {
+			return;
+		}
+
+		show_powder_round_details(
+			frm,
+			row.round_no
+		);
+	},
+});
+
+
+function setup_powder_round_ui(frm) {
+	const round_no = cint(
+		frm.doc.current_round || 1
+	);
+
+	frm.set_df_property(
+		"section_break_entries",
+		"label",
+		`Batches — Round ${round_no}`
+	);
+
+	frm.set_df_property(
+		"section_break_consumption",
+		"label",
+		`Actual Total Consumption — Round ${round_no}`
+	);
+
+	frm.set_df_property(
+		"entries",
+		"description",
+		`Current Round ${round_no} only. Add all P/C batches captured in this round, then click Save This Round.`
+	);
+
+	frm.set_df_property(
+		"actual_consumption",
+		"description",
+		`Current Round ${round_no} only. Enter one measured actual consumption per RAL. The existing proportional distribution formula will distribute it across this round's matching batches.`
+	);
+
+	const closed = frm.doc.docstatus !== 0;
+
+	frm.set_df_property(
+		"save_round",
+		"hidden",
+		closed ? 1 : 0
+	);
+
+	frm.set_df_property(
+		"round_note",
+		"read_only",
+		closed ? 1 : 0
+	);
+}
+
+
+function save_powder_capture_round(frm) {
+	if (frm.doc.docstatus !== 0) {
+		frappe.msgprint(
+			__("This Powder Coat Log is already closed.")
+		);
+
+		return;
+	}
+
+	if (!(frm.doc.entries || []).length) {
+		frappe.msgprint({
+			title: __("No Batches"),
+			message: __(
+				"Add at least one batch before saving this round."
+			),
+			indicator: "orange",
+		});
+
+		return;
+	}
+
+	const round_no = cint(
+		frm.doc.current_round || 1
+	);
+
+	frappe.confirm(
+		__(
+			"Save Round {0}? The batches and RAL consumption for this round will be frozen in the history and the capture area will be cleared for the next round.",
+			[round_no]
+		),
+		function () {
+			frm.save()
+				.then(function () {
+					return frappe.call({
+						method:
+							"apil_custom.powder_coat_log.save_capture_round",
+						args: {
+							docname: frm.doc.name,
+						},
+						freeze: true,
+						freeze_message:
+							__("Saving Round {0}...", [
+								round_no,
+							]),
+					});
+				})
+				.then(function (r) {
+					const data = r.message || {};
+
+					frappe.show_alert(
+						{
+							message: __(
+								"Round {0} saved. Round {1} is ready.",
+								[
+									data.saved_round,
+									data.next_round,
+								]
+							),
+							indicator: "green",
+						},
+						7
+					);
+
+					return frm.reload_doc();
+				});
+		}
+	);
+}
+
+
+function render_powder_round_totals(frm) {
+	if (!frm.fields_dict.round_totals_html) {
+		return;
+	}
+
+	const wrapper =
+		frm.fields_dict.round_totals_html.$wrapper;
+
+	const rounds = (
+		frm.doc.round_history || []
+	).slice().sort(function (a, b) {
+		return cint(a.round_no) - cint(b.round_no);
+	});
+
+	if (!rounds.length) {
+		wrapper.html(`
+			<div style="
+				padding:12px 14px;
+				margin:4px 0 12px 0;
+				border:1px solid var(--border-color);
+				border-radius:8px;
+				background:var(--control-bg);
+			">
+				<div style="font-weight:600;">
+					No completed capture rounds yet
+				</div>
+				<div class="text-muted small" style="margin-top:4px;">
+					Capture the batches and RAL actual consumption below, then click
+					<b>Save This Round</b>.
+				</div>
+			</div>
+		`);
+
+		return;
+	}
+
+	const esc = function (value) {
+		return frappe.utils.escape_html(
+			String(
+				value === null ||
+				value === undefined
+					? ""
+					: value
+			)
+		);
+	};
+
+	let total_batches = 0;
+	let total_pieces = 0;
+	let total_powder = 0;
+
+	let rows = "";
+
+	rounds.forEach(function (row) {
+		total_batches += cint(
+			row.batch_count
+		);
+
+		total_pieces += flt(
+			row.total_pieces
+		);
+
+		total_powder += flt(
+			row.total_actual_powder
+		);
+
+		rows += `
+			<tr>
+				<td style="font-weight:600;">
+					${esc(row.round_no)}
+				</td>
+
+				<td>
+					${esc(row.captured_on)}
+				</td>
+
+				<td>
+					${esc(row.note || "-")}
+				</td>
+
+				<td class="text-right">
+					${esc(row.batch_count)}
+				</td>
+
+				<td class="text-right">
+					${format_number(
+						flt(row.total_pieces)
+					)}
+				</td>
+
+				<td class="text-right">
+					${esc(row.ral_count || 0)}
+				</td>
+
+				<td class="text-right">
+					${format_number(
+						flt(row.total_actual_powder),
+						null,
+						4
+					)}
+				</td>
+
+				<td class="text-center">
+					<button
+						type="button"
+						class="btn btn-xs btn-default powder-round-view"
+						data-round="${esc(row.round_no)}"
+					>
+						View
+					</button>
+				</td>
+			</tr>
+		`;
+	});
+
+	const html = `
+		<div
+			class="table-responsive"
+			style="
+				margin:4px 0 14px 0;
+				border:1px solid var(--border-color);
+				border-radius:8px;
+				overflow:hidden;
+			"
+		>
+			<table
+				class="table table-bordered"
+				style="margin:0;"
+			>
+				<thead>
+					<tr>
+						<th style="width:70px;">Round</th>
+						<th style="width:170px;">Captured On</th>
+						<th>Note</th>
+						<th class="text-right" style="width:90px;">Batches</th>
+						<th class="text-right" style="width:110px;">Pieces</th>
+						<th class="text-right" style="width:70px;">RALs</th>
+						<th class="text-right" style="width:150px;">Actual Powder (Kg)</th>
+						<th style="width:80px;"></th>
+					</tr>
+				</thead>
+
+				<tbody>
+					${rows}
+				</tbody>
+
+				<tfoot>
+					<tr style="font-weight:700;">
+						<td colspan="3">
+							Total
+						</td>
+
+						<td class="text-right">
+							${total_batches}
+						</td>
+
+						<td class="text-right">
+							${format_number(
+								total_pieces
+							)}
+						</td>
+
+						<td></td>
+
+						<td class="text-right">
+							${format_number(
+								total_powder,
+								null,
+								4
+							)}
+						</td>
+
+						<td></td>
+					</tr>
+				</tfoot>
+			</table>
+		</div>
+	`;
+
+	wrapper.html(html);
+
+	wrapper
+		.find(".powder-round-view")
+		.on("click", function () {
+			const round_no = cint(
+				$(this).attr("data-round")
+			);
+
+			show_powder_round_details(
+				frm,
+				round_no
+			);
+		});
+}
+
+
+function show_powder_round_details(
+	frm,
+	round_no
+) {
+	frappe.call({
+		method:
+			"apil_custom.powder_coat_log.get_capture_round_details",
+		args: {
+			docname: frm.doc.name,
+			round_no: round_no,
+		},
+		freeze: true,
+		freeze_message:
+			__("Loading Round {0}...", [
+				round_no,
+			]),
+	}).then(function (r) {
+		const data = r.message || {};
+		const summary = data.summary || {};
+		const batches = data.batches || [];
+		const consumptions =
+			data.consumptions || [];
+
+		const esc = function (value) {
+			return frappe.utils.escape_html(
+				String(
+					value === null ||
+					value === undefined
+						? ""
+						: value
+				)
+			);
+		};
+
+		let batch_rows = "";
+
+		batches.forEach(function (row, index) {
+			batch_rows += `
+				<tr>
+					<td>${index + 1}</td>
+					<td>${esc(row.item)}</td>
+					<td>${esc(row.cut_length)}</td>
+					<td class="text-right">${esc(row.pieces)}</td>
+					<td>${esc(row.powder_item)}</td>
+					<td class="text-right">${esc(row.calculated_powder_consumption)}</td>
+					<td class="text-right"><b>${esc(row.actual_powder_consumption)}</b></td>
+					<td>${esc(row.stock_entry)}</td>
+				</tr>
+			`;
+		});
+
+		let consumption_rows = "";
+
+		consumptions.forEach(
+			function (row) {
+				consumption_rows += `
+					<tr>
+						<td>${esc(row.item)}</td>
+						<td class="text-right"><b>${esc(row.actual_total_qty)}</b></td>
+						<td class="text-right">${esc(row.distributed_qty)}</td>
+					</tr>
+				`;
+			}
+		);
+
+		const html = `
+			<div style="margin-bottom:14px;">
+				<div><b>Captured On:</b> ${esc(summary.captured_on)}</div>
+				<div><b>Captured By:</b> ${esc(summary.captured_by)}</div>
+				<div><b>Note:</b> ${esc(summary.note || "-")}</div>
+			</div>
+
+			<h5>Batches</h5>
+
+			<div class="table-responsive">
+				<table class="table table-bordered table-sm">
+					<thead>
+						<tr>
+							<th>No.</th>
+							<th>P/C Item</th>
+							<th>Length</th>
+							<th>Pieces</th>
+							<th>RAL</th>
+							<th>Calculated Kg</th>
+							<th>Distributed Actual Kg</th>
+							<th>Stock Entry</th>
+						</tr>
+					</thead>
+					<tbody>
+						${batch_rows || '<tr><td colspan="8" class="text-muted">No batches.</td></tr>'}
+					</tbody>
+				</table>
+			</div>
+
+			<h5 style="margin-top:18px;">Measured RAL Consumption</h5>
+
+			<div class="table-responsive">
+				<table class="table table-bordered table-sm">
+					<thead>
+						<tr>
+							<th>RAL / Powder Item</th>
+							<th>Measured Actual Kg</th>
+							<th>Distributed Kg</th>
+						</tr>
+					</thead>
+					<tbody>
+						${consumption_rows || '<tr><td colspan="3" class="text-muted">No separate measured RAL total was entered for this round.</td></tr>'}
+					</tbody>
+				</table>
+			</div>
+		`;
+
+		const dialog =
+			new frappe.ui.Dialog({
+				title:
+					__("Powder Coat Round {0}", [
+						round_no,
+					]),
+				size: "extra-large",
+				fields: [
+					{
+						fieldname:
+							"round_detail_html",
+						fieldtype: "HTML",
+					},
+				],
+				primary_action_label:
+					__("Close"),
+				primary_action() {
+					dialog.hide();
+				},
+			});
+
+		dialog.fields_dict
+			.round_detail_html
+			.$wrapper
+			.html(html);
+
+		dialog.show();
+	});
+}
+
+// === JAMIC POWDER ROUND UI END ===

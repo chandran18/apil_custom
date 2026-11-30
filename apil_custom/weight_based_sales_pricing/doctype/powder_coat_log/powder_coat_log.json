@@ -11,6 +11,15 @@
   "shift",
   "column_break_1",
   "company",
+  "round_section",
+  "current_round",
+  "round_workflow_enabled",
+  "column_break_round",
+  "round_note",
+  "save_round",
+  "round_history_section",
+  "round_history",
+  "round_totals_html",
   "section_break_entries",
   "entries",
   "section_break_consumption",
@@ -20,6 +29,9 @@
   "column_break_4",
   "target_warehouse",
   "consumables_warehouse",
+  "round_snapshots_section",
+  "round_batches",
+  "round_consumptions",
   "amended_from"
  ],
  "fields": [
@@ -52,17 +64,70 @@
    "reqd": 1
   },
   {
+   "fieldname": "round_section",
+   "fieldtype": "Section Break",
+   "label": "Capture Round"
+  },
+  {
+   "default": "1",
+   "fieldname": "current_round",
+   "fieldtype": "Int",
+   "label": "Current Round",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "round_workflow_enabled",
+   "fieldtype": "Check",
+   "hidden": 1,
+   "label": "Round Workflow Enabled",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_round",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "round_note",
+   "fieldtype": "Small Text",
+   "label": "Round Note (Optional)",
+   "description": "Optional note describing this production round, for example Morning Run or RAL 9016 second loading."
+  },
+  {
+   "fieldname": "save_round",
+   "fieldtype": "Button",
+   "label": "Save This Round"
+  },
+  {
+   "fieldname": "round_history_section",
+   "fieldtype": "Section Break",
+   "label": "Rounds History"
+  },
+  {
+   "fieldname": "round_history",
+   "fieldtype": "Table",
+   "label": "Rounds History",
+   "options": "Powder Coat Capture Round",
+   "read_only": 1,
+   "description": "Every completed capture round is permanently recorded here.",
+   "hidden": 1
+  },
+  {
+   "fieldname": "round_totals_html",
+   "fieldtype": "HTML"
+  },
+  {
    "fieldname": "section_break_entries",
    "fieldtype": "Section Break",
    "label": "Batches"
   },
   {
-   "description": "One row per batch coated this shift. Each row keeps its own item, pieces, powder/paint colour, BOM and Stock Entry.",
+   "description": "Current round only. Add every P/C batch captured in this round, then click Save This Round.",
    "fieldname": "entries",
    "fieldtype": "Table",
    "label": "Batches",
    "options": "Powder Coat Log Entry",
-   "reqd": 1
+   "reqd": 0
   },
   {
    "fieldname": "section_break_consumption",
@@ -70,7 +135,7 @@
    "label": "Actual Total Consumption"
   },
   {
-   "description": "Optional: enter one measured actual total powder consumption per colour here (e.g. weighed at the end of the shift) instead of editing each Batch row's own Actual Powder Consumption by hand. It overrides that row's value, distributed by Catalogue Weight x Pieces. A colour not listed here keeps whatever is on its Batch row(s) (defaulting to the calculated figure).",
+   "description": "Current round only. Enter one measured actual powder consumption per RAL colour. The existing proportional distribution formula remains unchanged.",
    "fieldname": "actual_consumption",
    "fieldtype": "Table",
    "label": "Actual Total Consumption",
@@ -106,6 +171,26 @@
    "fieldtype": "Link",
    "label": "Paint Warehouse",
    "options": "Warehouse"
+  },
+  {
+   "fieldname": "round_snapshots_section",
+   "fieldtype": "Section Break",
+   "label": "Round Snapshots",
+   "hidden": 1
+  },
+  {
+   "fieldname": "round_batches",
+   "fieldtype": "Table",
+   "label": "Round Batch Snapshots",
+   "options": "Powder Coat Round Batch",
+   "hidden": 1
+  },
+  {
+   "fieldname": "round_consumptions",
+   "fieldtype": "Table",
+   "label": "Round Consumption Snapshots",
+   "options": "Powder Coat Round Consumption",
+   "hidden": 1
   },
   {
    "fieldname": "amended_from",
