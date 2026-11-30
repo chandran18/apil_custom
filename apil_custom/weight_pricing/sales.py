@@ -5,7 +5,7 @@ from frappe.utils import cint, flt
 APIL_LIVE_SITE = "erp.aluproductindustries.com"
 
 
-def _get_base_rate_and_discount(item_code, customer):
+def _get_base_rate_and_discount(item_code, customer, category_override=None):
     """Return APIL base Rate/Kg and customer PC/Non-PC discount.
 
     Customers billing in USD (Customer.default_currency == "USD") get
@@ -13,6 +13,12 @@ def _get_base_rate_and_discount(item_code, customer):
     default_rate_per_kg - one flat rate per currency, same as KES. Everything
     else about the calculation (category discount, weight basis) stays the
     same regardless of currency.
+
+    category_override lets a Quotation/Sales Order/Sales Invoice line pick
+    one specific Customer Discount Price row by name (e.g. "PC - Bulk") when
+    a customer has more than one row for the same PC/Non-PC Category. Left
+    blank, it falls back to the Item's own Category (the original, simpler
+    one-row-per-Category behaviour).
     """
 
     billing_currency = (
@@ -34,7 +40,7 @@ def _get_base_rate_and_discount(item_code, customer):
         or 0
     )
 
-    category = frappe.db.get_value(
+    category = category_override or frappe.db.get_value(
         "Item",
         item_code,
         "custom_pc_category",
@@ -79,6 +85,7 @@ def _compute_weight_pricing(
     rate_per_kg,
     actual_weight=0,
     force_catalogue_weight=False,
+    category_override=None,
 ):
     """Shared APIL Weight x Rate/Kg calculation.
 
@@ -144,6 +151,7 @@ def _compute_weight_pricing(
         _get_base_rate_and_discount(
             item_code,
             customer,
+            category_override=category_override,
         )
     )
 
@@ -273,6 +281,7 @@ def set_weight_and_amount(doc, method=None):
             incoming_rate,
             item.get("custom_actual_weight") or 0,
             force_catalogue_weight=force_catalogue_weight,
+            category_override=item.get("custom_discount_category") or None,
         )
 
         if result is None:
@@ -342,6 +351,24 @@ def set_weight_and_amount(doc, method=None):
 
 
 @frappe.whitelist()
+def get_customer_discount_rows(customer):
+    """List this customer's own Discount Price rows (Category + %), for the
+    client script's per-line Category override dropdown - lets a customer
+    with more than one PC (or Non-PC) discount tier be picked explicitly.
+    """
+
+    if not customer:
+        return []
+
+    return frappe.get_all(
+        "Customer Discount Price",
+        filters={"parent": customer},
+        fields=["category", "discount_percent"],
+        order_by="idx",
+    )
+
+
+@frappe.whitelist()
 def get_weight_amount_preview(
     item_code,
     customer,
@@ -353,6 +380,7 @@ def get_weight_amount_preview(
     gross_rate=0,
     currency=None,
     selling_price_list=None,
+    category=None,
 ):
     """Live UI preview using the authoritative server calculation.
 
@@ -360,6 +388,10 @@ def get_weight_amount_preview(
     compatibility with the client script's call signature, but the base
     Rate/Kg now always comes from APIL Settings (KES or USD) via
     _get_base_rate_and_discount - see set_weight_and_amount docstring.
+
+    category, when given, overrides which Customer Discount Price row is
+    used instead of the Item's own PC/Non-PC Category - see
+    _get_base_rate_and_discount.
     """
 
     quotation_mode = cint(quotation_mode)
@@ -404,6 +436,7 @@ def get_weight_amount_preview(
         rate_per_kg,
         actual_weight,
         force_catalogue_weight=force_catalogue_weight,
+        category_override=category or None,
     )
 
     if result is None:
