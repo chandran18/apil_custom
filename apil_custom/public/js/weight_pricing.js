@@ -35,7 +35,7 @@ function apil_apply_weight_rate(frm, cdt, cdn) {
 	});
 }
 
-["Sales Order Item", "Sales Invoice Item"].forEach(function (doctype) {
+["Quotation Item", "Sales Order Item", "Sales Invoice Item"].forEach(function (doctype) {
 	frappe.ui.form.on(doctype, {
 		item_code: function (frm, cdt, cdn) {
 			apil_apply_weight_rate(frm, cdt, cdn);
@@ -52,7 +52,7 @@ function apil_apply_weight_rate(frm, cdt, cdn) {
 	});
 });
 
-["Sales Order", "Sales Invoice"].forEach(function (doctype) {
+["Quotation", "Sales Order", "Sales Invoice"].forEach(function (doctype) {
 	frappe.ui.form.on(doctype, {
 		customer: function (frm) {
 			// Weight basis depends on the customer - recompute every row

@@ -144,6 +144,7 @@ fixtures = [
 
 # include js in doctype views
 doctype_js = {
+	"Quotation": "public/js/weight_pricing.js",
 	"Sales Order": "public/js/weight_pricing.js",
 	"Sales Invoice": "public/js/weight_pricing.js",
 	"Extrusion Log": "public/js/extrusion_log.js",
@@ -250,6 +251,9 @@ override_doctype_class = {
 # Hook on document methods and events
 
 doc_events = {
+	"Quotation": {
+		"validate": "apil_custom.weight_pricing.sales.set_weight_and_amount",
+	},
 	"Sales Order": {
 		"validate": "apil_custom.weight_pricing.sales.set_weight_and_amount",
 	},

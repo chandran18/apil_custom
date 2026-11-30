@@ -9,8 +9,15 @@ def _get_base_rate_and_discount(item_code, customer):
 	final discounted number - so callers can display both on the
 	transaction for transparency, regardless of whether the final
 	Rate per Kg ends up auto-derived or manually typed.
+
+	Customers billing in USD (Customer.default_currency == "USD") get
+	APIL Settings.default_rate_per_kg_usd instead of the normal (INR)
+	default_rate_per_kg - everything else about the calculation (category
+	discount, weight basis) stays the same.
 	"""
-	base_rate = frappe.db.get_single_value("APIL Settings", "default_rate_per_kg") or 0
+	billing_currency = (frappe.db.get_value("Customer", customer, "default_currency") if customer else None)
+	rate_field = "default_rate_per_kg_usd" if billing_currency == "USD" else "default_rate_per_kg"
+	base_rate = frappe.db.get_single_value("APIL Settings", rate_field) or 0
 	category = frappe.db.get_value("Item", item_code, "custom_pc_category")
 
 	discount_percent = 0

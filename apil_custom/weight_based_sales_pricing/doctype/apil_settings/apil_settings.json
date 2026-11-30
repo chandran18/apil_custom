@@ -7,14 +7,22 @@
  "engine": "InnoDB",
  "field_order": [
   "default_rate_per_kg",
+  "default_rate_per_kg_usd",
   "enable_weight_based_pricing"
  ],
  "fields": [
   {
-   "description": "Base/reference selling rate per Kg for weight-priced items, before any customer category discount is applied.",
+   "description": "Base/reference selling rate per Kg for weight-priced items, before any customer category discount is applied. Used for customers whose Billing Currency is not USD.",
    "fieldname": "default_rate_per_kg",
    "fieldtype": "Currency",
    "label": "Default Rate per Kg"
+  },
+  {
+   "description": "Base/reference selling rate per Kg in USD, before any customer category discount is applied. Used instead of Default Rate per Kg for customers whose Billing Currency is USD.",
+   "fieldname": "default_rate_per_kg_usd",
+   "fieldtype": "Currency",
+   "label": "Default Rate per Kg (USD)",
+   "options": "USD"
   },
   {
    "default": "0",
