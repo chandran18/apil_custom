@@ -37,6 +37,68 @@ function apil_has_weight_fields(row) {
 }
 
 
+// Pre-fills the Category dropdown with this Item's own PC/Non-PC Category
+// (the "original" discount row) as soon as an Item is picked, so the field
+// never sits blank - it's always visibly set to the original by default,
+// and a user who wants a different tier (e.g. "PC - Tier 2") simply changes
+// it from there. Leaves an already-set value (a deliberate tier choice)
+// alone.
+function apil_default_discount_category(frm, cdt, cdn, callback) {
+	let row = locals[cdt][cdn];
+
+	if (
+		!row
+		|| !row.item_code
+		|| row.custom_discount_category
+	) {
+		if (callback) {
+			callback();
+		}
+
+		return;
+	}
+
+	if (
+		!frappe.meta.get_docfield(
+			cdt,
+			"custom_discount_category",
+			cdn
+		)
+	) {
+		if (callback) {
+			callback();
+		}
+
+		return;
+	}
+
+	frappe.db
+		.get_value(
+			"Item",
+			row.item_code,
+			"custom_pc_category"
+		)
+		.then(function (r) {
+			let category =
+				r.message
+				&& r.message.custom_pc_category;
+
+			if (category) {
+				frappe.model.set_value(
+					cdt,
+					cdn,
+					"custom_discount_category",
+					category
+				);
+			}
+
+			if (callback) {
+				callback();
+			}
+		});
+}
+
+
 function apil_apply_weight_rate(frm, cdt, cdn) {
 	let row = locals[cdt][cdn];
 
@@ -170,10 +232,17 @@ function apil_apply_weight_rate(frm, cdt, cdn) {
 			cdt,
 			cdn
 		) {
-			apil_apply_weight_rate(
+			apil_default_discount_category(
 				frm,
 				cdt,
-				cdn
+				cdn,
+				function () {
+					apil_apply_weight_rate(
+						frm,
+						cdt,
+						cdn
+					);
+				}
 			);
 		},
 
@@ -236,10 +305,17 @@ function apil_apply_weight_rate(frm, cdt, cdn) {
 		customer: function (frm) {
 			(frm.doc.items || []).forEach(
 				function (row) {
-					apil_apply_weight_rate(
+					apil_default_discount_category(
 						frm,
 						row.doctype,
-						row.name
+						row.name,
+						function () {
+							apil_apply_weight_rate(
+								frm,
+								row.doctype,
+								row.name
+							);
+						}
 					);
 				}
 			);
@@ -258,10 +334,17 @@ frappe.ui.form.on("Quotation", {
 
 		(frm.doc.items || []).forEach(
 			function (row) {
-				apil_apply_weight_rate(
+				apil_default_discount_category(
 					frm,
 					row.doctype,
-					row.name
+					row.name,
+					function () {
+						apil_apply_weight_rate(
+							frm,
+							row.doctype,
+							row.name
+						);
+					}
 				);
 			}
 		);
@@ -277,10 +360,17 @@ frappe.ui.form.on("Quotation", {
 
 		(frm.doc.items || []).forEach(
 			function (row) {
-				apil_apply_weight_rate(
+				apil_default_discount_category(
 					frm,
 					row.doctype,
-					row.name
+					row.name,
+					function () {
+						apil_apply_weight_rate(
+							frm,
+							row.doctype,
+							row.name
+						);
+					}
 				);
 			}
 		);
